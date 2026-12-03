@@ -31,6 +31,15 @@ class ProtectionStateManagerTest {
     }
 
     @Test
+    fun testActivatingStateNotOverwrittenByNetworkChange() {
+        manager.onVpnActivating()
+        manager.onNetworkConnectivityChanged(true, "Wi-Fi")
+        val details = manager.details.value
+        assertEquals(ProtectionState.ACTIVATING, details.state)
+        assertTrue(details.isNetworkConnected)
+    }
+
+    @Test
     fun testOperationalStateSetsActiveOnlyWhenUp() {
         manager.onVpnOperational(upstreamResolver = "1.1.1.3", ruleCount = 42)
         val details = manager.details.value

@@ -40,13 +40,25 @@ enum class SafeNetDestination(val title: String, val icon: ImageVector) {
 
 class MainActivity : ComponentActivity() {
 
+    private var isRequestingVpnPermission = false
+    private var userDeclinedVpn = false
+
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        isRequestingVpnPermission = false
         if (result.resultCode == Activity.RESULT_OK) {
+            userDeclinedVpn = false
             launchVpnService()
+            requestNotificationPermissionIfNeeded()
         } else {
-            Toast.makeText(this, "VPN permission required for network filtering", Toast.LENGTH_LONG).show()
+            userDeclinedVpn = true
+            com.safenet.android.core.state.ProtectionStateManager.instance.onVpnStopped()
+            Toast.makeText(
+                this,
+                "SafeNet requires VPN authorization to protect this device from adult content.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -58,11 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (!com.safenet.android.core.monitor.PermissionMonitor.isNotificationPermissionGranted(this)) {
-                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }
+        // Automatic activation: prioritize VPN authorization immediately without dialog collision
+        autoStartVpnIfNeeded()
 
         setContent {
             SafeNetTheme {
@@ -132,7 +141,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentDestination) {
                             SafeNetDestination.DASHBOARD -> DashboardScreen(
-                                onToggleVpn = { toggleVpn() }
+                                onToggleVpn = { toggleVpn() },
+                                onAuthorizedDeactivate = { requestAuthorizedDeactivateVpn() }
                             )
                             SafeNetDestination.PROTECTION -> ProtectionScreen()
                             SafeNetDestination.BLOCKLISTS -> BlocklistsScreen()
@@ -146,32 +156,70 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun toggleVpn() {
-        if (SafeNetVpnService.isServiceActive) {
-            // Strict Lock Edition: Deactivation disabled
-            Toast.makeText(
-                this,
-                "SafeNet DNS protection is locked in permanent enforcement mode and cannot be turned off.",
-                Toast.LENGTH_LONG
-            ).show()
+    override fun onResume() {
+        super.onResume()
+        autoStartVpnIfNeeded()
+    }
+
+    private fun autoStartVpnIfNeeded() {
+        if (SafeNetVpnService.isServiceActive) return
+        if (isRequestingVpnPermission) return
+        if (userDeclinedVpn) return
+
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            // First install or re-authorization required: prompt user for VPN permission immediately
+            isRequestingVpnPermission = true
+            com.safenet.android.core.state.ProtectionStateManager.instance.onVpnActivating()
+            vpnPermissionLauncher.launch(prepareIntent)
         } else {
-            val prepareIntent = VpnService.prepare(this)
-            if (prepareIntent != null) {
-                vpnPermissionLauncher.launch(prepareIntent)
-            } else {
-                launchVpnService()
+            // Already authorized (or post-clear data / Device Owner): auto-activate instantly with 0 taps
+            launchVpnService()
+            requestNotificationPermissionIfNeeded()
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (!com.safenet.android.core.monitor.PermissionMonitor.isNotificationPermissionGranted(this)) {
+                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    private fun toggleVpn() {
+        if (!SafeNetVpnService.isServiceActive) {
+            userDeclinedVpn = false
+            autoStartVpnIfNeeded()
+        }
+    }
+
+    private fun requestAuthorizedDeactivateVpn() {
+        val intent = Intent(this, SafeNetVpnService::class.java).apply {
+            action = SafeNetVpnService.ACTION_STOP_VPN
+            putExtra(SafeNetVpnService.EXTRA_AUTHORIZED_STOP, true)
+        }
+        try {
+            startService(intent)
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "requestAuthorizedDeactivateVpn error: ${e.message}", e)
+        }
+        com.safenet.android.core.state.ProtectionStateManager.instance.onVpnStopped()
+        Toast.makeText(this, "SafeNet protection deactivated.", Toast.LENGTH_SHORT).show()
     }
 
     private fun launchVpnService() {
         val intent = Intent(this, SafeNetVpnService::class.java).apply {
             action = SafeNetVpnService.ACTION_START_VPN
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(intent)
+            } else {
+                startService(intent)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("MainActivity", "launchVpnService failed: ${e.message}", e)
         }
     }
 }

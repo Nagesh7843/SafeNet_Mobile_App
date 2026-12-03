@@ -64,6 +64,23 @@ class TamperMonitor(
                 )
                 return false
             }
+        } else {
+            // Self-Healing Watchdog: If authorized but VPN was dropped/killed unexpectedly, reactivate
+            if (!SafeNetVpnService.isServiceActive) {
+                val currentState = stateManager.details.value.state
+                if (currentState != ProtectionState.VPN_DISABLED && currentState != ProtectionState.NOT_CONFIGURED) {
+                    val vpnIntent = android.content.Intent(context, SafeNetVpnService::class.java).apply {
+                        action = SafeNetVpnService.ACTION_START_VPN
+                    }
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            context.startForegroundService(vpnIntent)
+                        } else {
+                            context.startService(vpnIntent)
+                        }
+                    } catch (e: Exception) {}
+                }
+            }
         }
 
         // 3. Check Notification Permission

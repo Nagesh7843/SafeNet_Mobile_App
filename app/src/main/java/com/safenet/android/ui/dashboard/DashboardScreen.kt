@@ -3,12 +3,14 @@ package com.safenet.android.ui.dashboard
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -20,6 +22,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.safenet.android.SafeNetApplication
@@ -28,12 +32,14 @@ import com.safenet.android.core.state.ProtectionState
 import com.safenet.android.core.state.ProtectionStateManager
 import com.safenet.android.core.vpn.AlwaysOnVpnHelper
 import com.safenet.android.ui.theme.*
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
 fun DashboardScreen(
     onToggleVpn: () -> Unit,
+    onAuthorizedDeactivate: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -45,6 +51,15 @@ fun DashboardScreen(
 
     var isIconVisible by remember {
         mutableStateOf(LauncherManager.isLauncherIconVisible(context))
+    }
+
+    // High-Assurance Security Deactivation Challenge State
+    var showDeactivateDialog by remember { mutableStateOf(false) }
+    var passcodeInput by remember { mutableStateOf("") }
+    var passcodeError by remember { mutableStateOf<String?>(null) }
+    var countdownSeconds by remember { mutableStateOf(5) }
+    val hasPasscode = remember(showDeactivateDialog) {
+        app.databaseHelper.hasSecurityPasscode()
     }
 
     val stateColor = when (details.state) {
@@ -132,7 +147,7 @@ fun DashboardScreen(
                     )
 
                     if (details.isVpnInterfaceUp) {
-                        // Strict Lock Edition: Once DNS protection is active, deactivation is removed
+                        // High-Assurance Security Guard: Once active, deactivation is strictly protected
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = CyberGreen.copy(alpha = 0.12f)
@@ -164,12 +179,43 @@ fun DashboardScreen(
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = "Deactivation disabled • Permanent enforcement",
+                                        text = if (hasPasscode) "Deactivation protected by Security Passcode" else "Deliberate security challenge required to turn off",
                                         color = TextSecondary,
                                         fontSize = 12.sp
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        OutlinedButton(
+                            onClick = {
+                                passcodeError = null
+                                passcodeInput = ""
+                                countdownSeconds = 5
+                                showDeactivateDialog = true
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = CyberRed
+                            ),
+                            border = BorderStroke(1.dp, CyberRed.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.LockOpen,
+                                contentDescription = null,
+                                tint = CyberRed,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (hasPasscode) "Deactivate Protection (Passcode Required)" else "Deactivate Protection (Security Challenge)",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                color = CyberRed
+                            )
                         }
                     } else {
                         Button(
@@ -394,6 +440,152 @@ fun DashboardScreen(
                     }
                 }
             }
+        }
+    }
+
+    // High-Assurance Security Deactivation Dialog
+    if (showDeactivateDialog) {
+        if (hasPasscode) {
+            AlertDialog(
+                onDismissRequest = { showDeactivateDialog = false },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = CyberRed, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Security Passcode Required", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "Enter your Security Passcode to deactivate SafeNet protection. This ensures adult content filtering cannot be casually turned off.",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+                        OutlinedTextField(
+                            value = passcodeInput,
+                            onValueChange = {
+                                passcodeInput = it
+                                passcodeError = null
+                            },
+                            label = { Text("Security Passcode") },
+                            placeholder = { Text("Enter PIN...") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CyberGreen,
+                                unfocusedBorderColor = CyberCardBorder
+                            )
+                        )
+                        if (passcodeError != null) {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(text = passcodeError!!, color = CyberRed, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                            if (storedHash != null && app.keyStoreHelper.verifyPasscode(passcodeInput, storedHash)) {
+                                showDeactivateDialog = false
+                                onAuthorizedDeactivate()
+                            } else {
+                                passcodeError = "Incorrect passcode. Protection remains locked."
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyberRed, contentColor = Color.White)
+                    ) {
+                        Text("Deactivate")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeactivateDialog = false }) {
+                        Text("Cancel", color = TextSecondary)
+                    }
+                },
+                containerColor = CyberCard,
+                shape = RoundedCornerShape(14.dp)
+            )
+        } else {
+            // Deliberate 5-second countdown safety challenge
+            LaunchedEffect(showDeactivateDialog, countdownSeconds) {
+                if (showDeactivateDialog && countdownSeconds > 0) {
+                    delay(1000)
+                    countdownSeconds -= 1
+                }
+            }
+
+            AlertDialog(
+                onDismissRequest = { showDeactivateDialog = false },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(22.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Deactivate Protection?", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                },
+                text = {
+                    Column {
+                        Text(
+                            text = "WARNING: Deactivating SafeNet exposes this device to adult websites, explicit content, and malicious domains across all network connections.",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = CyberSurface),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "• Deliberate safety timer prevents impulsive or accidental disabling.",
+                                    color = TextMuted,
+                                    fontSize = 11.sp
+                                )
+                                Text(
+                                    text = "• Tip: Set a Security Passcode in Settings to permanently lock deactivation behind a PIN.",
+                                    color = CyberGreen,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            if (countdownSeconds == 0) {
+                                showDeactivateDialog = false
+                                onAuthorizedDeactivate()
+                            }
+                        },
+                        enabled = countdownSeconds == 0,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = CyberRed,
+                            contentColor = Color.White,
+                            disabledContainerColor = CyberSurface,
+                            disabledContentColor = TextMuted
+                        )
+                    ) {
+                        Text(if (countdownSeconds > 0) "Confirm ($countdownSeconds s)" else "Confirm Deactivation")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDeactivateDialog = false }) {
+                        Text("Keep Protected", color = CyberGreen, fontWeight = FontWeight.Bold)
+                    }
+                },
+                containerColor = CyberCard,
+                shape = RoundedCornerShape(14.dp)
+            )
         }
     }
 }

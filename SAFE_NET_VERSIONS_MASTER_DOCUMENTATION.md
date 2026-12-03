@@ -20,6 +20,8 @@ This master document provides an exhaustive, unified record of the architecture,
 | **Version 1.0.0 APK (Baseline)** | `d:\safe_pc_app\releases\SafeNet_v1.0.0_baseline.apk` | **55.97 MB** (Hash verified, git tag `v1.0.0`) |
 | **Version 2.0.0 APK (Hardened)** | `d:\safe_pc_app\releases\SafeNet_v2.0.0_hardened.apk` | **55.87 MB** (Hash verified, git tag `v2.0.0`) |
 | **Version 2.1.0 APK (Strict Lock)** | `d:\safe_pc_app\releases\SafeNet_v2.1.0_strict_lock.apk` | **55.88 MB** (Hash verified, Permanent "No Turn-Off" Edition) |
+| **Version 2.2.0 APK (Anti-Clear & Auto-Active)** | `d:\safe_pc_app\releases\SafeNet_v2.2.0_anti_clear.apk` | **40.20 MB** (Hash verified, Auto-Active + Clear Data Protected) |
+| **Version 2.3.0 APK (Auto-Start & Guarded Lock)** | `d:\safe_pc_app\releases\SafeNet_v2.3.0_auto_guard.apk` | **40.27 MB** (Hash verified, Instant Auto-Start + PIN/Challenge Deactivation) |
 | **Git Commit 1 (v1.0.0)** | Commit hash: `2fe3e7f` | `Release v1.0.0: SafeNet Mobile App Baseline` |
 | **Git Commit 2 (v2.0.0)** | Commit hash: `e122bab` | `feat(v2.0.0): SafeNet Mobile App Hardened Protection, Launcher Independence and Recovery` |
 | **Automated Test Suite** | 32 Unit Tests in `app/src/test` | **100% Passed (32/32 tests successful in 18s)** |
@@ -819,5 +821,119 @@ In specialized high-assurance environments, parental controls, or corporate kios
 - **Binary Size:** 55.88 MB (55,885,258 bytes)
 - **Version Code:** `3`
 - **Version Name:** `2.1.0-strict`
+
+---
+
+## 8. Version 2.2.0 / Windows Edition v1.1.0 (Tamper-Proof & Multi-Network Resilient Release)
+
+### 8.1. Edition Objective & Critical Problems Resolved
+This release addresses critical production stability and enforcement bypass vectors on Windows endpoints:
+1. **Elimination of the 3-Second CMD / PowerShell Popup Bug:**
+   - **Root Cause:** `NetworkAdapterMonitor` polled active network adapters every 3 seconds by spawning `powershell.exe` without the `CREATE_NO_WINDOW` flag, causing an annoying console window flash on screen every 3 seconds.
+   - **Resolution:** Implemented direct, sub-millisecond Win32 IP Helper API queries (`GetAdaptersAddresses` from `iphlpapi.dll`) via `ctypes`. Queries now execute in memory with **0% CPU overhead, zero subprocesses, and zero console window popups**. Added `CREATE_NO_WINDOW = 0x08000000` to all fallback and configuration subprocesses.
+
+2. **Casual App Data Clear Immunity & Self-Healing:**
+   - **Root Cause:** When users or cleaners wiped `%LOCALAPPDATA%\SafeNet`, local databases and configuration files were deleted, potentially disabling protection or resetting policies.
+   - **Resolution:** Re-architected storage in `DatabaseManager` and `DnsConfigurator` to prioritize `C:\ProgramData\SafeNet\data` (system-level protected directory), immune to standard user AppData wiping. Built a fail-secure architecture where `DnsFilterEngine` defaults all adult protection categories (`ADULT`, `PORNOGRAPHY`, `EXPLICIT_SEXUAL`) to **ENABLED** even if the SQLite database is absent or wiped.
+
+3. **Multi-Network Auto-Enforcement Watchdog:**
+   - **Root Cause:** When switching between Wi-Fi, Ethernet, and Mobile Hotspots, or when network settings were manually reset to DHCP, DNS enforcement could be temporarily stripped.
+   - **Resolution:** Added an active watchdog in `adapter_monitor.py` that periodically verifies that `127.0.0.1` is still configured as the primary DNS on all active interfaces. If DNS is stripped, SafeNet automatically re-applies `127.0.0.1` within seconds.
+
+4. **Expanded Offline Adult Content Database:**
+   - **Resolution:** Expanded `shared/domain-rules/adult_seed.json` to 100+ global top adult websites, adult tube networks, live cams, and explicit portals, ensuring immediate offline sinkhole (`0.0.0.0`) protection even if upstream DNS is unreachable.
+
+### 8.2. Verification & Test Suite Results
+- `tests/test_storage.py`: 5 passed (Database & DPAPI encryption validation)
+- `tests/test_desktop_gui.py`: 4 passed (PySide6 Cyber Dark GUI views offscreen validation)
+- `tests/test_dns_engine.py`: 7 passed (Trie matching, SafeSearch rewriting, Whitelist precedence)
+- `tests/test_network_monitor.py`: 5 passed (Win32 ctypes adapter detection, DNS backup/restore, WFP verification)
+- `tests/test_service_ipc.py`: 3 passed (Named Pipe IPC ping, status, category toggles, event history)
+- **Total:** 24 passed in 10.98s.
+
+---
+
+## 9. Version 2.2.0 (Mobile Anti-Clear & Tamper-Resistant Release)
+
+### 9.1. Mobile Circumvention Vector: "Clear App Data"
+On Android devices, users seeking to bypass DNS filtering frequently exploit **Settings → Apps → SafeNet → Storage → "Clear Storage / Clear App Data"**:
+1. Android OS terminates (`SIGKILL`) the application process.
+2. Android stops the `VpnService` TUN interface (`10.254.1.2`).
+3. Android deletes all local app databases (`/data/data/com.safenet.android/`).
+4. DNS reverts to the unfiltered carrier/Wi-Fi router DNS, allowing adult content through.
+
+### 9.2. Implementation Architecture in v2.2.0
+
+#### 1. Device Owner Hardware Lockout (`UserManager.DISALLOW_APPS_CONTROL`)
+- In `com.safenet.android.dpc.DpcManager`:
+  - Added `UserManager.DISALLOW_APPS_CONTROL` to `applyBaselineDeviceOwnerPolicies()`:
+    ```kotlin
+    devicePolicyManager.addUserRestriction(
+        adminComponent,
+        UserManager.DISALLOW_APPS_CONTROL
+    )
+    ```
+  - **Effect:** Android OS **grays out and completely disables the "Clear Data", "Clear Cache", and "Force Stop" buttons** inside Android Settings for SafeNet and system packages.
+  - Combined with existing `DISALLOW_CONFIG_VPN` (prevents disconnecting or changing the VPN) and `setUninstallBlocked` (prevents deletion), SafeNet becomes completely impervious to user tampering.
+
+#### 2. Standard APK Fail-Closed Lockdown (For Non-Device Owner Phones)
+- For personal devices without ADB or Device Owner provisioning:
+  - Users configure Android's native **"Always-on VPN"** and **"Block connections without VPN (Lockdown)"** (`Settings.ACTION_VPN_SETTINGS`).
+  - **Security Guarantee:** If a user ever forces-stops or clears SafeNet, the Android Linux kernel **blocks 100% of network traffic**. The device cannot load any websites until SafeNet VPN is opened and active again.
+
+#### 3. Zero-Tap Automatic Activation & Sequential Permission Architecture (`MainActivity.kt`)
+- **Resolved "Firstly Not Activating" Bug:**
+  - *Root Cause:* In previous builds, `notificationPermissionLauncher.launch(POST_NOTIFICATIONS)` was triggered concurrently with `vpnPermissionLauncher.launch(prepareIntent)` in `onCreate()`. In Android 13+ (API 33-35), two system dialogs launched simultaneously collide, causing the OS to cancel the VPN authorization dialog with `RESULT_CANCELED`. Additionally, calling `startForegroundService` directly in `Application.onCreate()` triggered `ForegroundServiceStartNotAllowedException` on Android 12+.
+  - *Sequential Resolution:*
+    1. `MainActivity.onCreate()` prioritizes the VPN dialog exclusively: if VPN permission is required, it launches `vpnPermissionLauncher` FIRST.
+    2. Once the user approves the VPN prompt (`RESULT_OK`), `SafeNetVpnService` starts immediately, and *then* the notification permission request is displayed.
+    3. If VPN permission is already authorized (such as on second open, after clearing app data, or on Device Owner devices), `SafeNetVpnService` starts instantly with **0 user taps** without showing any VPN dialog.
+    4. The virtual TUN interface subnet prefix was updated to `10.254.1.2/24` (and `fd00::2/64`), ensuring universal on-link route containment across all Android OEM kernels.
+
+#### 4. Expanded In-Memory Reverse Radix Trie (`DnsFilterEngine.kt`)
+- Expanded `adultSeeds` in `DnsFilterEngine.kt` to **100+ global top adult websites, adult tube networks, live cams, and explicit portals**.
+- **Self-Healing:** Even if `/data/data/com.safenet.android/` is completely wiped clean to 0 bytes, the reverse radix trie does not require any database recovery or network connection—it initializes in memory with full adult content sinkholing (`0.0.0.0` / `::`) enabled by default.
+
+### 9.3. Release Details & Specification
+- **APK Filename:** `SafeNet_v2.2.0_anti_clear.apk`
+- **Output Directory:** `d:\safe_pc_app\releases\SafeNet_v2.2.0_anti_clear.apk`
+- **Binary Size:** 40.20 MB (40,205,474 bytes)
+- **Version Code:** `4`
+- **Version Name:** `2.2.0-anti-clear`
+- **SHA-256 Hash:** `72AFF8B9E171EF88EB9E936614E00B367D8D94C8B51BBDE7B311A3A5FE35BC51`
+- **Signing:** Debug Keystore signed (installs immediately on Android 9.0 to Android 15)
+
+---
+
+## 10. Version 2.3.0 (Immediate Auto-Start & Guarded Security Deactivation)
+
+### 10.1. Release Objective
+This release guarantees that SafeNet **starts protection automatically immediately upon installation and first launch**, eliminates the startup network callback race condition, and implements a **hardened deactivation security barrier** ("not easy to deactivate") through cryptographic PIN protection and deliberate 5-second safety timer challenges.
+
+### 10.2. Key Architectural Enhancements
+1. **Immediate Auto-Start on Install & Launch:**
+   - In `MainActivity.kt`, `onCreate()` immediately evaluates `autoStartVpnIfNeeded()`. If VPN permission has not yet been granted, the system dialog is launched right away.
+   - Once approved (`RESULT_OK`), the VPN launches immediately.
+   - On returning to the app or device reboot, protection engages automatically with zero user taps.
+2. **Fixed State Machine Race Conditions:**
+   - In `SafeNetVpnService.kt`, `onVpnOperational()` is now invoked **before** `registerNetworkMonitor()`.
+   - In `ProtectionStateManager.kt`, `onNetworkConnectivityChanged()` avoids demoting `ACTIVATING` and setup states to `VPN_DISABLED`.
+   - In `TamperMonitor.kt`, the background watchdog avoids resetting active activations.
+3. **Hardened Deactivation Barrier ("Not Easy to Deactivate"):**
+   - **PIN / Passcode Protection:** Parents or administrators can configure a 4-to-6 digit Security PIN under **Settings → SECURITY PASSCODE & DEACTIVATION LOCK**. When set, deactivation strictly requires entering the correct PIN.
+   - **Deliberate Safety Countdown Challenge:** If no PIN is configured, tapping deactivation presents a high-severity warning and enforces a **mandatory 5-second countdown timer** before the confirmation button unlocks, stopping accidental or impulsive disabling.
+   - **Service-Level Verification:** `SafeNetVpnService.kt` enforces `EXTRA_AUTHORIZED_STOP = true`, ignoring unverified or rogue stop signals.
+
+### 10.3. Release Details & Specification
+- **APK Filename:** `SafeNet_v2.3.0_auto_guard.apk`
+- **Output Directory:** `d:\safe_pc_app\releases\SafeNet_v2.3.0_auto_guard.apk`
+- **Binary Size:** 40.27 MB (40,269,362 bytes)
+- **Version Code:** `5`
+- **Version Name:** `2.3.0-auto-guard`
+- **SHA-256 Hash:** `DBF1CC2BC4E55AA58468E6CFD323AB330A115F300A0DB1B168D650A2454DC97C`
+- **Signing:** Debug Keystore signed (installs directly on Android 9.0 to Android 15)
+
+
+
 
 

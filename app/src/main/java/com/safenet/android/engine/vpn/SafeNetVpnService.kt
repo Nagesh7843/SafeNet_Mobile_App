@@ -36,6 +36,7 @@ class SafeNetVpnService : VpnService() {
     companion object {
         const val ACTION_START_VPN = "com.safenet.android.START_VPN"
         const val ACTION_STOP_VPN = "com.safenet.android.STOP_VPN"
+        const val EXTRA_AUTHORIZED_STOP = "com.safenet.android.EXTRA_AUTHORIZED_STOP"
         const val NOTIFICATION_CHANNEL_ID = "safenet_vpn_channel"
         const val NOTIFICATION_ID = 1001
 
@@ -58,12 +59,36 @@ class SafeNetVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: ACTION_START_VPN
         if (action == ACTION_STOP_VPN) {
-            android.util.Log.w("SafeNetVpnService", "ACTION_STOP_VPN ignored: SafeNet is running in permanent lockdown mode.")
-            return START_STICKY
+            val isAuthorized = intent?.getBooleanExtra(EXTRA_AUTHORIZED_STOP, false) ?: false
+            if (isAuthorized) {
+                android.util.Log.i("SafeNetVpnService", "ACTION_STOP_VPN authorized by security verification.")
+                stopVpn(isRevocation = false)
+                return START_NOT_STICKY
+            } else {
+                android.util.Log.w("SafeNetVpnService", "ACTION_STOP_VPN rejected: unauthorized stop attempt.")
+                return START_STICKY
+            }
         }
 
         ProtectionStateManager.instance.onVpnActivating()
-        startForeground(NOTIFICATION_ID, buildForegroundNotification())
+        try {
+            createNotificationChannel()
+            val notification = buildForegroundNotification()
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            android.util.Log.e("SafeNetVpnService", "startForeground error: ${e.message}", e)
+            try {
+                startForeground(NOTIFICATION_ID, buildForegroundNotification())
+            } catch (e2: Exception) {}
+        }
         startVpn()
         return START_STICKY
     }
@@ -82,14 +107,20 @@ class SafeNetVpnService : VpnService() {
                 .setSession("SafeNet-SecureTunnel")
                 .setMtu(1500)
                 // Virtual IPv4 interface & DNS
-                .addAddress("10.254.1.2", 32)
+                .addAddress("10.254.1.2", 24)
                 .addRoute("10.254.1.1", 32)
                 .addDnsServer("10.254.1.1")
                 // Virtual IPv6 interface & DNS
-                .addAddress("fd00::2", 128)
+                .addAddress("fd00::2", 64)
                 .addRoute("fd00::1", 128)
                 .addDnsServer("fd00::1")
                 .setBlocking(true)
+
+            try {
+                builder.addDisallowedApplication(packageName)
+            } catch (e: Exception) {
+                android.util.Log.w("SafeNetVpnService", "Could not disallow self package: ${e.message}")
+            }
 
             val pfd = builder.establish()
             if (pfd == null || !pfd.fileDescriptor.valid()) {
@@ -105,14 +136,14 @@ class SafeNetVpnService : VpnService() {
             isRunning.set(true)
             isServiceActive = true
 
-            // Register dynamic network monitor
-            registerNetworkMonitor()
-
-            // Update centralized state to ACTIVE only after interface is established
+            // Update centralized state to ACTIVE immediately before registering callbacks
             ProtectionStateManager.instance.onVpnOperational(
                 upstreamResolver = dnsResolver?.currentProvider?.primaryIpv4 ?: "1.1.1.3",
                 ruleCount = filterEngine.trie.ruleCount
             )
+
+            // Register dynamic network monitor
+            registerNetworkMonitor()
 
             // Start dedicated packet processing thread
             workerThread = Thread({ runPacketLoop() }, "SafeNet-PacketProcessor").apply {

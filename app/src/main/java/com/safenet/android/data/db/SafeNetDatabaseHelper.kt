@@ -266,4 +266,28 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
         }
         return 0L
     }
+
+    fun getSecurityPasscodeHash(): String? {
+        readableDatabase.rawQuery("SELECT recoveryPasscodeHash FROM $TABLE_DEVICE_CONFIG WHERE id = 1", null).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                val hash = cursor.getString(0)
+                if (!hash.isNullOrBlank()) return hash
+            }
+        }
+        return null
+    }
+
+    fun setSecurityPasscodeHash(hashWithSalt: String?) {
+        writableDatabase.use { db ->
+            val cv = ContentValues().apply {
+                put("recoveryPasscodeHash", hashWithSalt)
+                put("updatedAt", System.currentTimeMillis())
+            }
+            db.update(TABLE_DEVICE_CONFIG, cv, "id = 1", null)
+        }
+    }
+
+    fun hasSecurityPasscode(): Boolean {
+        return getSecurityPasscodeHash() != null
+    }
 }

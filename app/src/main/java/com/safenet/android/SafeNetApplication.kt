@@ -61,5 +61,11 @@ class SafeNetApplication : Application() {
         // Initialize and start ongoing tamper and health monitoring
         tamperMonitor = TamperMonitor(this, stateManager)
         tamperMonitor.startMonitoring(applicationScope)
+
+        // For Device Owner deployments, continuously reinforce baseline policies and Always-on VPN
+        if (dpcManager.isDeviceOwner()) {
+            dpcManager.applyBaselineDeviceOwnerPolicies()
+            dpcManager.setAlwaysOnVpn(true)
+        }
     }
 }

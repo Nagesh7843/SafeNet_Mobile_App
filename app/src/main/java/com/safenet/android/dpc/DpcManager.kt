@@ -113,6 +113,12 @@ class DpcManager(private val context: Context) {
                 true
             )
 
+            // 5. Block "Clear Data", "Clear Cache", and "Force Stop" in Android Settings
+            devicePolicyManager.addUserRestriction(
+                adminComponent,
+                UserManager.DISALLOW_APPS_CONTROL
+            )
+
             return true
         } catch (e: Exception) {
             return false
@@ -124,6 +130,7 @@ class DpcManager(private val context: Context) {
         try {
             devicePolicyManager.clearUserRestriction(adminComponent, UserManager.DISALLOW_CONFIG_VPN)
             devicePolicyManager.clearUserRestriction(adminComponent, UserManager.DISALLOW_SAFE_BOOT)
+            devicePolicyManager.clearUserRestriction(adminComponent, UserManager.DISALLOW_APPS_CONTROL)
             devicePolicyManager.setUninstallBlocked(adminComponent, context.packageName, false)
             return true
         } catch (e: Exception) {

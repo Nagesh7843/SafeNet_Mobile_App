@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -19,6 +20,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.safenet.android.SafeNetApplication
@@ -47,6 +50,15 @@ fun SettingsScreen(
     var isIconVisible by remember {
         mutableStateOf(LauncherManager.isLauncherIconVisible(context))
     }
+
+    var hasSecurityPasscode by remember {
+        mutableStateOf(app.databaseHelper.hasSecurityPasscode())
+    }
+    var showSetPasscodeDialog by remember { mutableStateOf(false) }
+    var currentPasscodeInput by remember { mutableStateOf("") }
+    var newPasscodeInput by remember { mutableStateOf("") }
+    var confirmPasscodeInput by remember { mutableStateOf("") }
+    var passcodeDialogError by remember { mutableStateOf<String?>(null) }
 
     var showRestoreDialog by remember { mutableStateOf(false) }
     var restoreInputText by remember { mutableStateOf("") }
@@ -210,7 +222,101 @@ fun SettingsScreen(
             }
         }
 
-        // 3. Cryptographically Authenticated Configuration Backup & Recovery
+        // 3. Security Passcode & Deactivation Lock
+        item {
+            Text(
+                text = "SECURITY PASSCODE & DEACTIVATION LOCK",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextMuted,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+            )
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
+                colors = CardDefaults.cardColors(containerColor = CyberCard),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Deactivation Lock PIN", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text(
+                                text = if (hasSecurityPasscode) "SafeNet protection requires this PIN to be deactivated or unconfigured." else "No PIN set. Deliberate 5s countdown challenge protects deactivation.",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (hasSecurityPasscode) CyberGreenGlow else CyberAmberGlow,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = if (hasSecurityPasscode) "PIN Active" else "No PIN",
+                                color = if (hasSecurityPasscode) CyberGreen else CyberAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                currentPasscodeInput = ""
+                                newPasscodeInput = ""
+                                confirmPasscodeInput = ""
+                                passcodeDialogError = null
+                                showSetPasscodeDialog = true
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = CyberGreen, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(if (hasSecurityPasscode) "Change PIN" else "Set Security PIN", color = TextPrimary, fontSize = 12.sp)
+                        }
+
+                        if (hasSecurityPasscode) {
+                            Button(
+                                onClick = {
+                                    currentPasscodeInput = ""
+                                    passcodeDialogError = null
+                                    newPasscodeInput = "REMOVE"
+                                    showSetPasscodeDialog = true
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = CyberRed, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Remove PIN", color = CyberRed, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Cryptographically Authenticated Configuration Backup & Recovery
         item {
             Text(
                 text = "CONFIGURATION BACKUP & DISASTER RECOVERY",
@@ -249,8 +355,9 @@ fun SettingsScreen(
                         Button(
                             onClick = {
                                 val exportRes = ConfigRecoveryManager.exportConfiguration(context)
-                                if (exportRes.success && exportRes.jsonString != null) {
-                                    clipboardManager.setText(AnnotatedString(exportRes.jsonString))
+                                val json = exportRes.jsonString
+                                if (exportRes.success && json != null) {
+                                    clipboardManager.setText(AnnotatedString(json))
                                     Toast.makeText(context, "Authenticated configuration copied to clipboard!", Toast.LENGTH_LONG).show()
                                 } else {
                                     Toast.makeText(context, "Export error: ${exportRes.error}", Toast.LENGTH_LONG).show()
@@ -476,6 +583,150 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showRestoreDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            containerColor = CyberCard
+        )
+    }
+
+    // Set / Change / Remove Passcode Dialog
+    if (showSetPasscodeDialog) {
+        val isRemoving = newPasscodeInput == "REMOVE"
+        AlertDialog(
+            onDismissRequest = { showSetPasscodeDialog = false },
+            title = {
+                Text(
+                    text = when {
+                        isRemoving -> "Remove Security Passcode"
+                        hasSecurityPasscode -> "Change Security Passcode"
+                        else -> "Set Security Passcode"
+                    },
+                    color = TextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = if (isRemoving) {
+                            "Enter your current Security Passcode to remove the PIN lock."
+                        } else {
+                            "Set a 4-to-6 digit PIN. Once set, protection cannot be deactivated without entering this passcode."
+                        },
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (hasSecurityPasscode) {
+                        OutlinedTextField(
+                            value = currentPasscodeInput,
+                            onValueChange = {
+                                currentPasscodeInput = it
+                                passcodeDialogError = null
+                            },
+                            label = { Text("Current Passcode") },
+                            placeholder = { Text("Enter current PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CyberGreen,
+                                unfocusedBorderColor = CyberCardBorder
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    if (!isRemoving) {
+                        OutlinedTextField(
+                            value = newPasscodeInput,
+                            onValueChange = {
+                                newPasscodeInput = it
+                                passcodeDialogError = null
+                            },
+                            label = { Text("New Passcode (4-6 digits)") },
+                            placeholder = { Text("Enter new PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CyberGreen,
+                                unfocusedBorderColor = CyberCardBorder
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        OutlinedTextField(
+                            value = confirmPasscodeInput,
+                            onValueChange = {
+                                confirmPasscodeInput = it
+                                passcodeDialogError = null
+                            },
+                            label = { Text("Confirm New Passcode") },
+                            placeholder = { Text("Re-enter new PIN") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = CyberGreen,
+                                unfocusedBorderColor = CyberCardBorder
+                            )
+                        )
+                    }
+
+                    if (passcodeDialogError != null) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(passcodeDialogError!!, color = CyberRed, fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                        if (hasSecurityPasscode) {
+                            if (storedHash == null || !app.keyStoreHelper.verifyPasscode(currentPasscodeInput, storedHash)) {
+                                passcodeDialogError = "Current passcode is incorrect."
+                                return@Button
+                            }
+                        }
+
+                        if (isRemoving) {
+                            app.databaseHelper.setSecurityPasscodeHash(null)
+                            hasSecurityPasscode = false
+                            showSetPasscodeDialog = false
+                            Toast.makeText(context, "Security Passcode removed.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            if (newPasscodeInput.length < 4) {
+                                passcodeDialogError = "Passcode must be at least 4 characters."
+                                return@Button
+                            }
+                            if (newPasscodeInput != confirmPasscodeInput) {
+                                passcodeDialogError = "New passcodes do not match."
+                                return@Button
+                            }
+                            val newHash = app.keyStoreHelper.hashPasscode(newPasscodeInput)
+                            app.databaseHelper.setSecurityPasscodeHash(newHash)
+                            hasSecurityPasscode = true
+                            showSetPasscodeDialog = false
+                            Toast.makeText(context, "Security Passcode successfully saved!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isRemoving) CyberRed else CyberGreen,
+                        contentColor = if (isRemoving) Color.White else Color.Black
+                    )
+                ) {
+                    Text(if (isRemoving) "Remove Passcode" else "Save Passcode", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSetPasscodeDialog = false }) {
                     Text("Cancel", color = TextSecondary)
                 }
             },

@@ -94,8 +94,11 @@ class ProtectionStateManager private constructor() {
         val current = _details.value
         val newState = when {
             !isConnected -> ProtectionState.NETWORK_UNAVAILABLE
-            !current.isVpnInterfaceUp -> ProtectionState.VPN_DISABLED
-            else -> ProtectionState.ACTIVE
+            current.isVpnInterfaceUp -> ProtectionState.ACTIVE
+            current.state == ProtectionState.ACTIVATING -> ProtectionState.ACTIVATING
+            current.state == ProtectionState.VPN_PERMISSION_REQUIRED -> ProtectionState.VPN_PERMISSION_REQUIRED
+            current.state == ProtectionState.NOT_CONFIGURED -> ProtectionState.NOT_CONFIGURED
+            else -> ProtectionState.VPN_DISABLED
         }
         val next = current.copy(
             state = newState,

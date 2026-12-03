@@ -10,6 +10,7 @@ Unlike basic Device Administrator apps (which Google deprecated for advanced pol
 4. Prevent safe-mode reboot bypasses (`DISALLOW_SAFE_BOOT`).
 5. Enforce browser policies (e.g., Google Chrome Incognito restriction and SafeSites).
 6. Configure global settings (e.g., disabling Private DNS to force traffic through the local filter).
+7. Block "Clear Storage", "Clear Cache", and "Force Stop" in Android Settings (`DISALLOW_APPS_CONTROL`).
 
 ---
 
