@@ -83,11 +83,14 @@ fun ProtectionScreen(
         }
     }
 
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -111,7 +114,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Social & Reddit NSFW",
                     subtitle = "Blocks adult subreddits and links",
@@ -130,7 +133,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Shorts, Reels & TikTok",
                     subtitle = "Blocks short-form video feeds",
@@ -149,7 +152,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Anti-Uninstall Lock",
                     subtitle = "Blocks uninstall, Force Stop, and Clear Data",
@@ -188,7 +191,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Storm Mode (Risk Hours)",
                     subtitle = "Active ${riskStartHour}:00 – ${riskEndHour}:00",
@@ -231,7 +234,7 @@ fun ProtectionScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
-                                containerColor = if (selected) p.accentBlueSoft else p.glassNestedSurface,
+                                containerColor = if (selected) p.accentBlueSoft else p.nestedSurface,
                                 borderColor = if (selected) p.accentBlue else null
                             ) {
                                 Box(
@@ -268,7 +271,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "SafeSearch Enforcement",
                     subtitle = "Google, Bing, YouTube, DuckDuckGo",
@@ -287,7 +290,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Chrome Incognito Lock",
                     subtitle = if (dpcManager.isDeviceOwner()) {
@@ -305,7 +308,7 @@ fun ProtectionScreen(
                         }
                     }
                 )
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -332,7 +335,7 @@ fun ProtectionScreen(
             LiquidGlassCard {
                 DomainCategory.values().forEachIndexed { index, category ->
                     if (index > 0) {
-                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                     }
                     val currentVal = categoryStates[category] ?: category.defaultEnabled
                     GlassSwitchRow(
@@ -360,9 +363,8 @@ fun ProtectionScreen(
 
     if (pendingPinAction != null) {
         Dialog(onDismissRequest = { pendingPinAction = null }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 Text("Enter Security PIN", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
@@ -380,7 +382,7 @@ fun ProtectionScreen(
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = p.accentBlue,
-                        unfocusedBorderColor = p.divider
+                        unfocusedBorderColor = p.separator
                     )
                 )
                 if (pinError != null) {
@@ -396,7 +398,7 @@ fun ProtectionScreen(
                         onClick = { pendingPinAction = null },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -428,16 +430,15 @@ fun ProtectionScreen(
 
     if (showBrowsersDialog) {
         Dialog(onDismissRequest = { showBrowsersDialog = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(20.dp)
             ) {
                 Text("Browsers", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(modifier = Modifier.height(12.dp))
                 browsers.forEachIndexed { index, browser ->
                     if (index > 0) {
-                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 8.dp))
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -488,18 +489,11 @@ private fun GlassSwitchRow(
             Text(title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = p.textSecondary, fontSize = 12.sp)
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Switch(
+        Spacer(modifier = Modifier.width(10.dp))
+        LiquidIosSwitch(
             checked = checked,
             enabled = enabled,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = p.accentBlue,
-                uncheckedThumbColor = Color.White,
-                uncheckedTrackColor = p.glassNestedSurface,
-                uncheckedBorderColor = p.divider
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }

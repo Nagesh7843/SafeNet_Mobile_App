@@ -41,11 +41,14 @@ fun BlocklistsScreen(
     var customDomainInput by remember { mutableStateOf("") }
     var customKeywordInput by remember { mutableStateOf("") }
 
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -126,7 +129,7 @@ fun BlocklistsScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     customKeywords.forEachIndexed { index, kw ->
                         if (index > 0) {
-                            HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 6.dp))
+                            HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 6.dp))
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -236,9 +239,8 @@ private fun GlassInputDialog(
 ) {
     val p = SafeNetColors.current
     Dialog(onDismissRequest = onDismiss) {
-        LiquidGlassCard(
-            elevated = true,
-            shape = RoundedCornerShape(24.dp),
+        LiquidGlassDialogCard(
+            shape = RoundedCornerShape(26.dp),
             contentPadding = PaddingValues(22.dp)
         ) {
             Text(title, color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -250,7 +252,7 @@ private fun GlassInputDialog(
                 singleLine = true,
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = confirmColor,
-                    unfocusedBorderColor = p.divider
+                    unfocusedBorderColor = p.separator
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -263,7 +265,7 @@ private fun GlassInputDialog(
                     onClick = onDismiss,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
-                    containerColor = p.glassNestedSurface
+                    containerColor = p.nestedSurface
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                         Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)

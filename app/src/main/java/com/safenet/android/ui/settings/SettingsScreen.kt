@@ -94,29 +94,31 @@ fun SettingsScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Appearance Selector (Light / Dark / System)
+        // Appearance Segmented Pill (Light / Dark / System)
         item {
             LiquidSectionHeader("APPEARANCE")
-            LiquidGlassCard {
+            LiquidGlassCard(contentPadding = PaddingValues(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     AppearanceMode.values().forEach { mode ->
                         val selected = appearanceMode == mode
                         LiquidPressSurface(
                             onClick = { onAppearanceChanged(mode) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            containerColor = if (selected) p.accentBlueSoft else p.glassNestedSurface,
-                            borderColor = if (selected) p.accentBlue else null
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = if (selected) p.accentBlueSoft else Color.Transparent
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
@@ -126,7 +128,7 @@ fun SettingsScreen(
                                     text = mode.label,
                                     color = if (selected) p.accentBlue else p.textSecondary,
                                     fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
                                 )
                             }
                         }
@@ -201,7 +203,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("60s Unlock", color = p.statusAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -239,7 +241,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text(if (hasSecurityPasscode) "Change PIN" else "Set PIN", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -284,25 +286,18 @@ fun SettingsScreen(
                             fontSize = 12.sp
                         )
                     }
-                    Switch(
+                    LiquidIosSwitch(
                         checked = !isIconVisible,
                         onCheckedChange = { hide ->
                             val success = LauncherManager.setLauncherIconVisible(context, !hide)
                             if (success) {
                                 isIconVisible = !hide
                             }
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = p.accentBlue,
-                            uncheckedThumbColor = Color.White,
-                            uncheckedTrackColor = p.glassNestedSurface,
-                            uncheckedBorderColor = p.divider
-                        )
+                        }
                     )
                 }
 
-                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 12.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 12.dp))
 
                 Text("Always-On VPN", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                 Text(
@@ -322,7 +317,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
-                    containerColor = p.glassNestedSurface
+                    containerColor = p.nestedSurface
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                         Text("Open Android VPN Settings", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -337,7 +332,7 @@ fun SettingsScreen(
             LiquidGlassCard {
                 DnsResolver.UpstreamProvider.values().forEachIndexed { index, provider ->
                     if (index > 0) {
-                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
+                        HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 8.dp))
                     }
                     Row(
                         modifier = Modifier
@@ -392,7 +387,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Export", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -407,7 +402,7 @@ fun SettingsScreen(
                         },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Restore", color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
@@ -452,7 +447,7 @@ fun SettingsScreen(
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    containerColor = p.glassNestedSurface
+                    containerColor = p.nestedSurface
                 ) {
                     Box(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
                         Text("Copy ADB Command", color = p.accentBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -464,9 +459,8 @@ fun SettingsScreen(
 
     if (showRestoreDialog) {
         Dialog(onDismissRequest = { showRestoreDialog = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 Text("Restore Backup", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
@@ -480,7 +474,7 @@ fun SettingsScreen(
                     placeholder = { Text("Paste JSON backup") },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = p.accentBlue,
-                        unfocusedBorderColor = p.divider
+                        unfocusedBorderColor = p.separator
                     )
                 )
                 if (restoreError != null) {
@@ -496,7 +490,7 @@ fun SettingsScreen(
                         onClick = { showRestoreDialog = false },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -528,9 +522,8 @@ fun SettingsScreen(
     if (showSetPasscodeDialog) {
         val isRemoving = newPasscodeInput == "REMOVE"
         Dialog(onDismissRequest = { showSetPasscodeDialog = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 Text(
@@ -559,7 +552,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.accentBlue,
-                            unfocusedBorderColor = p.divider
+                            unfocusedBorderColor = p.separator
                         )
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -579,7 +572,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.accentBlue,
-                            unfocusedBorderColor = p.divider
+                            unfocusedBorderColor = p.separator
                         )
                     )
                     Spacer(modifier = Modifier.height(8.dp))
@@ -597,7 +590,7 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.accentBlue,
-                            unfocusedBorderColor = p.divider
+                            unfocusedBorderColor = p.separator
                         )
                     )
                 }
@@ -616,7 +609,7 @@ fun SettingsScreen(
                         onClick = { showSetPasscodeDialog = false },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
@@ -668,9 +661,8 @@ fun SettingsScreen(
 
     if (showTempUnlockDialog) {
         Dialog(onDismissRequest = { showTempUnlockDialog = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 Text("Enter Security PIN", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
@@ -688,7 +680,7 @@ fun SettingsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = p.accentBlue,
-                        unfocusedBorderColor = p.divider
+                        unfocusedBorderColor = p.separator
                     )
                 )
                 if (tempUnlockError != null) {
@@ -704,7 +696,7 @@ fun SettingsScreen(
                         onClick = { showTempUnlockDialog = false },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)

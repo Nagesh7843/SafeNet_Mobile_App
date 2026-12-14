@@ -44,11 +44,14 @@ fun ReportsScreen(
         phishingBlocked = filterEngine.phishingQueriesBlocked.get()
     }
 
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -100,9 +103,8 @@ fun ReportsScreen(
 
     if (showPurgeConfirmation) {
         Dialog(onDismissRequest = { showPurgeConfirmation = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 Text("Clear Activity", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
@@ -121,7 +123,7 @@ fun ReportsScreen(
                         onClick = { showPurgeConfirmation = false },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(12.dp),
-                        containerColor = p.glassNestedSurface
+                        containerColor = p.nestedSurface
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)

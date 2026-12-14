@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,6 +20,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -36,7 +38,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -112,94 +115,97 @@ class MainActivity : ComponentActivity() {
                 var currentDestination by remember { mutableStateOf(SafeNetDestination.HOME) }
                 val details by ProtectionStateManager.instance.details.collectAsState()
                 val p = SafeNetColors.current
+                val backdropState = rememberLiquidBackdropState()
 
-                LiquidGlassBackground {
-                    Column(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Full-bleed scrollable layer captured by RenderNode for live Liquid Glass refraction
+                    LiquidGlassBackground(
                         modifier = Modifier
                             .fillMaxSize()
-                            .statusBarsPadding()
+                            .liquidBackdropSource(backdropState)
                     ) {
-                        // Minimal iOS-style top header
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = when (currentDestination) {
-                                    SafeNetDestination.HOME -> "SafeNet"
-                                    else -> currentDestination.title
-                                },
-                                fontSize = 24.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = p.textPrimary,
-                                letterSpacing = (-0.5).sp
-                            )
-
-                            // Subtle live indicator dot
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .background(
-                                        if (details.isVpnInterfaceUp) p.statusGreenSoft else p.statusRedSoft
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (details.isVpnInterfaceUp) p.statusGreen else p.statusRed
-                                        )
+                        AnimatedContent(
+                            targetState = currentDestination,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(220)) togetherWith
+                                    fadeOut(animationSpec = tween(150))
+                            },
+                            label = "tabTransition",
+                            modifier = Modifier.fillMaxSize()
+                        ) { destination ->
+                            when (destination) {
+                                SafeNetDestination.HOME -> DashboardScreen(
+                                    onToggleVpn = { toggleVpn() },
+                                    onAuthorizedDeactivate = { requestAuthorizedDeactivateVpn() }
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = if (details.isVpnInterfaceUp) "Active" else "Off",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (details.isVpnInterfaceUp) p.statusGreen else p.statusRed
+                                SafeNetDestination.PROTECTION -> ProtectionScreen()
+                                SafeNetDestination.BLOCKLISTS -> BlocklistsScreen()
+                                SafeNetDestination.ACTIVITY -> ReportsScreen()
+                                SafeNetDestination.SETTINGS -> SettingsScreen(
+                                    appearanceMode = appearanceMode,
+                                    onAppearanceChanged = { mode ->
+                                        appearanceMode = mode
+                                        lockManager.appearanceMode = mode.name
+                                    }
                                 )
-                            }
-                        }
-
-                        // Content area with smooth transitions
-                        Box(modifier = Modifier.weight(1f)) {
-                            AnimatedContent(
-                                targetState = currentDestination,
-                                transitionSpec = {
-                                    fadeIn(animationSpec = tween(220)) togetherWith
-                                        fadeOut(animationSpec = tween(150))
-                                },
-                                label = "tabTransition"
-                            ) { destination ->
-                                when (destination) {
-                                    SafeNetDestination.HOME -> DashboardScreen(
-                                        onToggleVpn = { toggleVpn() },
-                                        onAuthorizedDeactivate = { requestAuthorizedDeactivateVpn() }
-                                    )
-                                    SafeNetDestination.PROTECTION -> ProtectionScreen()
-                                    SafeNetDestination.BLOCKLISTS -> BlocklistsScreen()
-                                    SafeNetDestination.ACTIVITY -> ReportsScreen()
-                                    SafeNetDestination.SETTINGS -> SettingsScreen(
-                                        appearanceMode = appearanceMode,
-                                        onAppearanceChanged = { mode ->
-                                            appearanceMode = mode
-                                            lockManager.appearanceMode = mode.name
-                                        }
-                                    )
-                                }
                             }
                         }
                     }
 
-                    // Floating Liquid Glass bottom navigation pill
+                    // Floating Liquid Glass Top Header Bar over scrolling content
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        LiquidGlassFloatingBar(
+                            backdropState = backdropState,
+                            cornerRadius = 22.dp
+                        ) {
+                            Text(
+                                text = if (currentDestination == SafeNetDestination.HOME) "SafeNet" else currentDestination.title,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.textPrimary,
+                                letterSpacing = (-0.3).sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            )
+                        }
+
+                        LiquidGlassFloatingBar(
+                            backdropState = backdropState,
+                            cornerRadius = 22.dp
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(if (details.isVpnInterfaceUp) p.statusGreen else p.statusRed)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (details.isVpnInterfaceUp) "Active" else "Off",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    // Floating Liquid Glass Bottom Navigation Capsule with Sliding Lens Indicator
                     FloatingGlassNavBar(
                         currentDestination = currentDestination,
                         onSelect = { currentDestination = it },
+                        backdropState = backdropState,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .navigationBarsPadding()
@@ -280,70 +286,106 @@ class MainActivity : ComponentActivity() {
 private fun FloatingGlassNavBar(
     currentDestination: SafeNetDestination,
     onSelect: (SafeNetDestination) -> Unit,
+    backdropState: LiquidBackdropState,
     modifier: Modifier = Modifier
 ) {
     val p = SafeNetColors.current
+    val destinations = SafeNetDestination.values()
+    val selectedIndex = destinations.indexOf(currentDestination).coerceAtLeast(0)
 
     LiquidGlassFloatingBar(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp)
+        backdropState = backdropState,
+        cornerRadius = 32.dp
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(5.dp)
         ) {
-            SafeNetDestination.values().forEach { destination ->
-                val selected = currentDestination == destination
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) p.accentBlueSoft else Color.Transparent,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "navPill"
-                )
-                val tintColor by animateColorAsState(
-                    targetValue = if (selected) p.accentBlue else p.textMuted,
-                    animationSpec = tween(180),
-                    label = "navTint"
-                )
-                val itemScale by animateFloatAsState(
-                    targetValue = if (selected) 1.0f else 0.96f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "navScale"
-                )
+            val itemWidth = maxWidth / destinations.size
+            val indicatorOffset by animateDpAsState(
+                targetValue = itemWidth * selectedIndex,
+                animationSpec = spring(
+                    dampingRatio = 0.74f,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                label = "glassLensSlide"
+            )
 
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .graphicsLayer {
-                            scaleX = itemScale
-                            scaleY = itemScale
-                        }
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(pillColor)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { onSelect(destination) }
+            // Sliding Liquid Glass droplet lens behind the selected tab
+            Box(
+                modifier = Modifier
+                    .offset(x = indicatorOffset)
+                    .width(itemWidth)
+                    .height(54.dp)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = RoundedCornerShape(27.dp),
+                        ambientColor = p.shadowColor,
+                        spotColor = p.shadowColor
+                    )
+                    .clip(RoundedCornerShape(27.dp))
+                    .background(p.liquidGlassIndicator)
+                    .border(
+                        width = 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderBottom)
+                        ),
+                        shape = RoundedCornerShape(27.dp)
+                    )
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                destinations.forEach { destination ->
+                    val selected = currentDestination == destination
+                    val tintColor by animateColorAsState(
+                        targetValue = if (selected) p.accentBlue else p.textSecondary,
+                        animationSpec = tween(180),
+                        label = "navTint"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1.0f,
+                        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+                        label = "navIconScale"
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(27.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = { onSelect(destination) }
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = destination.icon,
+                            contentDescription = destination.title,
+                            tint = tintColor,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    scaleX = iconScale
+                                    scaleY = iconScale
+                                }
                         )
-                        .padding(vertical = 7.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Icon(
-                        imageVector = destination.icon,
-                        contentDescription = destination.title,
-                        tint = tintColor,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = destination.title,
-                        fontSize = 10.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = tintColor,
-                        maxLines = 1
-                    )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = destination.title,
+                            fontSize = 10.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = tintColor,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
         }

@@ -61,8 +61,7 @@ class BlockedActivity : ComponentActivity() {
                             .padding(24.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        LiquidGlassCard(
-                            elevated = true,
+                        LiquidGlassDialogCard(
                             shape = RoundedCornerShape(26.dp),
                             contentPadding = PaddingValues(24.dp)
                         ) {
@@ -123,7 +122,7 @@ class BlockedActivity : ComponentActivity() {
 
                                 Spacer(modifier = Modifier.height(18.dp))
 
-                                HorizontalDivider(color = p.divider)
+                                HorizontalDivider(thickness = 0.5.dp, color = p.separator)
 
                                 Spacer(modifier = Modifier.height(14.dp))
 

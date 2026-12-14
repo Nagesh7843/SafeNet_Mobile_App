@@ -59,7 +59,7 @@ fun BrowsersScreen(
                         )
                     }
 
-                    Switch(
+                    LiquidIosSwitch(
                         checked = isChromeRestricted,
                         onCheckedChange = { disable ->
                             if (dpcManager.isDeviceOwner()) {
@@ -68,11 +68,7 @@ fun BrowsersScreen(
                                 browsers = browserManager.getInstalledBrowsers()
                             }
                         },
-                        enabled = dpcManager.isDeviceOwner(),
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = p.accentBlue
-                        )
+                        enabled = dpcManager.isDeviceOwner()
                     )
                 }
             }

@@ -128,11 +128,14 @@ fun DashboardScreen(
             lockManager.isKeywordBlockingEnabled
         )
 
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 68.dp
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 96.dp
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(top = topInset, bottom = bottomInset),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Hero Protection Glass Card
@@ -375,7 +378,7 @@ fun DashboardScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = p.divider)
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator)
                 Spacer(modifier = Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -407,9 +410,8 @@ fun DashboardScreen(
     // Liquid Glass Deactivation Dialog
     if (showDeactivateDialog) {
         Dialog(onDismissRequest = { showDeactivateDialog = false }) {
-            LiquidGlassCard(
-                elevated = true,
-                shape = RoundedCornerShape(24.dp),
+            LiquidGlassDialogCard(
+                shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
             ) {
                 if (hasPasscode) {
@@ -433,7 +435,7 @@ fun DashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = p.accentBlue,
-                            unfocusedBorderColor = p.divider
+                            unfocusedBorderColor = p.separator
                         )
                     )
                     if (passcodeError != null) {
@@ -449,7 +451,7 @@ fun DashboardScreen(
                             onClick = { showDeactivateDialog = false },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            containerColor = p.glassNestedSurface
+                            containerColor = p.nestedSurface
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
@@ -538,7 +540,7 @@ fun DashboardScreen(
                             enabled = !isHardLockout && countdownSeconds == 0,
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            containerColor = if (!isHardLockout && countdownSeconds == 0) p.statusRed else p.glassNestedSurface
+                            containerColor = if (!isHardLockout && countdownSeconds == 0) p.statusRed else p.nestedSurface
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),

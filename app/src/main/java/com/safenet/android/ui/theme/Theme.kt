@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -21,38 +20,39 @@ import androidx.core.view.WindowCompat
 private val SafeNetTypography = Typography(
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        letterSpacing = (-0.5).sp
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        letterSpacing = (-0.6).sp
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        letterSpacing = (-0.2).sp
+        letterSpacing = (-0.3).sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp
+        fontSize = 16.sp,
+        letterSpacing = (-0.2).sp
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
+        fontSize = 15.sp,
         lineHeight = 20.sp
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp
+        fontSize = 13.sp,
+        lineHeight = 18.sp
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
-        letterSpacing = 0.6.sp
+        letterSpacing = 0.4.sp
     )
 )
 
@@ -73,14 +73,13 @@ fun SafeNetTheme(
         darkColorScheme(
             primary = palette.accentBlue,
             onPrimary = Color.White,
-            secondary = palette.accentIce,
-            background = palette.backgroundTop,
+            background = palette.canvasBackground,
             onBackground = palette.textPrimary,
-            surface = palette.glassSurface,
+            surface = palette.cardBackground,
             onSurface = palette.textPrimary,
-            surfaceVariant = palette.glassNestedSurface,
+            surfaceVariant = palette.nestedSurface,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.divider,
+            outline = palette.separator,
             error = palette.statusRed,
             onError = Color.White
         )
@@ -88,14 +87,13 @@ fun SafeNetTheme(
         lightColorScheme(
             primary = palette.accentBlue,
             onPrimary = Color.White,
-            secondary = palette.accentIce,
-            background = palette.backgroundTop,
+            background = palette.canvasBackground,
             onBackground = palette.textPrimary,
-            surface = palette.glassSurface,
+            surface = palette.cardBackground,
             onSurface = palette.textPrimary,
-            surfaceVariant = palette.glassNestedSurface,
+            surfaceVariant = palette.nestedSurface,
             onSurfaceVariant = palette.textSecondary,
-            outline = palette.divider,
+            outline = palette.separator,
             error = palette.statusRed,
             onError = Color.White
         )
