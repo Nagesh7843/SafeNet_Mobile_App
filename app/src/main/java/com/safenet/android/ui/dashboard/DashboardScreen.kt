@@ -119,12 +119,8 @@ fun DashboardScreen(
 
     val todayEpochDay = remember { java.util.concurrent.TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis()) }
     val todayQuote = remember(todayEpochDay) { DailyQuotesRepository.getQuoteForEpochDay(todayEpochDay) }
-    var activeQuoteNumber by remember { mutableStateOf(todayQuote.number) }
-    var isCurrentQuoteBookmarked by remember(activeQuoteNumber) {
-        mutableStateOf(lockManager.isQuoteBookmarked(activeQuoteNumber))
-    }
-    val displayedQuote = remember(activeQuoteNumber) {
-        DailyQuotesRepository.getQuoteByNumber(activeQuoteNumber)
+    var isCurrentQuoteBookmarked by remember(todayQuote.number) {
+        mutableStateOf(lockManager.isQuoteBookmarked(todayQuote.number))
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -464,26 +460,29 @@ fun DashboardScreen(
             }
         }
 
-        // Daily Quote Glass Card (Full readable format above Clean Streak)
+        // Daily Quote Glass Card (Full readable format above Protection Streak)
         item {
             LiquidSectionHeader("DAILY QUOTE")
             LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = "${displayedQuote.number} / 100 · ${displayedQuote.category}",
-                        color = p.accentBlue,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        text = "ESCAPE THE PORN TRAP",
+                        color = p.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.9.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 32.dp)
                     )
                     IconButton(
                         onClick = {
-                            isCurrentQuoteBookmarked = lockManager.toggleBookmarkedQuote(displayedQuote.number)
+                            isCurrentQuoteBookmarked = lockManager.toggleBookmarkedQuote(todayQuote.number)
                         },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(28.dp)
                     ) {
                         Icon(
                             imageVector = if (isCurrentQuoteBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
@@ -494,20 +493,10 @@ fun DashboardScreen(
                     }
                 }
 
-                Text(
-                    text = "ESCAPE THE PORN TRAP",
-                    color = p.textPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.9.sp,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = "\"${displayedQuote.quote}\"",
+                    text = "\"${todayQuote.quote}\"",
                     color = p.textPrimary,
                     fontSize = 17.sp,
                     lineHeight = 24.sp,
@@ -519,7 +508,7 @@ fun DashboardScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Text(
-                    text = displayedQuote.lesson,
+                    text = todayQuote.lesson,
                     color = p.textSecondary,
                     fontSize = 13.5.sp,
                     lineHeight = 20.sp,
@@ -540,76 +529,6 @@ fun DashboardScreen(
                     textAlign = TextAlign.End,
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    LiquidPressSurface(
-                        onClick = {
-                            activeQuoteNumber = if (activeQuoteNumber <= 1) 100 else activeQuoteNumber - 1
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = p.nestedSurface
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Previous",
-                                color = p.textPrimary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
-
-                    if (activeQuoteNumber != todayQuote.number) {
-                        LiquidPressSurface(
-                            onClick = { activeQuoteNumber = todayQuote.number },
-                            shape = RoundedCornerShape(12.dp),
-                            containerColor = p.accentBlueSoft
-                        ) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Today",
-                                    color = p.accentBlue,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    LiquidPressSurface(
-                        onClick = {
-                            activeQuoteNumber = if (activeQuoteNumber >= 100) 1 else activeQuoteNumber + 1
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp),
-                        containerColor = p.nestedSurface
-                    ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Next",
-                                color = p.accentBlue,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-                    }
-                }
             }
         }
 

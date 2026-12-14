@@ -67,7 +67,7 @@ half4 main(float2 fragCoord) {
     float r = min(cornerRadius, min(halfSize.x, halfSize.y));
     float d = sdRoundRect(p, halfSize, r);
 
-    float rimWidth = 30.0;
+    float rimWidth = 42.0;
     float edgeT = clamp(1.0 - (-d / rimWidth), 0.0, 1.0);
     float lensStrength = edgeT * edgeT;
 
@@ -76,8 +76,8 @@ half4 main(float2 fragCoord) {
     float dy = sdRoundRect(p + float2(0.0, eps), halfSize, r) - sdRoundRect(p - float2(0.0, eps), halfSize, r);
     float2 normal = normalize(float2(dx, dy) + float2(0.0001));
 
-    float2 refractOffset = -normal * (lensStrength * 20.0);
-    float2 disp = normal * (lensStrength * 2.2);
+    float2 refractOffset = -normal * (lensStrength * 26.0);
+    float2 disp = normal * (lensStrength * 3.2);
 
     float2 cR = clamp(fragCoord + refractOffset + disp, float2(0.0), size - float2(1.0));
     float2 cG = clamp(fragCoord + refractOffset, float2(0.0), size - float2(1.0));
@@ -89,8 +89,9 @@ half4 main(float2 fragCoord) {
     col.b = content.eval(cB).b;
     col.a = content.eval(cG).a;
 
-    float topHighlight = clamp(-normal.y, 0.0, 1.0) * pow(edgeT, 2.0) * 0.16;
-    col.rgb += half3(topHighlight);
+    float topHighlight = clamp(-normal.y, 0.0, 1.0) * pow(edgeT, 1.8) * 0.24;
+    float bottomBounce = clamp(normal.y, 0.0, 1.0) * pow(edgeT, 2.2) * 0.12;
+    col.rgb += half3(topHighlight) + half3(0.0, bottomBounce * 0.4, bottomBounce);
     return col;
 }
 """
@@ -140,7 +141,7 @@ fun Modifier.liquidBackdropSource(state: LiquidBackdropState): Modifier = this
 
 @RequiresApi(Build.VERSION_CODES.S)
 private fun createLiquidGlassRenderEffect(widthPx: Float, heightPx: Float, cornerPx: Float): RenderEffect {
-    val blur = RenderEffect.createBlurEffect(46f, 46f, Shader.TileMode.CLAMP)
+    val blur = RenderEffect.createBlurEffect(24f, 24f, Shader.TileMode.CLAMP)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && widthPx > 4f && heightPx > 4f) {
         try {
             val shader = RuntimeShader(LIQUID_GLASS_AGSL).apply {
@@ -204,13 +205,23 @@ fun LiquidGlassBackground(
                 radius = size.width * 0.75f,
                 center = Offset(size.width * 0.72f, size.height * 0.82f)
             )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.accentBlueSoft, Color.Transparent),
+                    center = Offset(size.width * 0.35f, size.height * 0.24f),
+                    radius = size.width * 0.58f
+                ),
+                radius = size.width * 0.58f,
+                center = Offset(size.width * 0.35f, size.height * 0.24f)
+            )
         }
         content()
     }
 }
 
 /**
- * Translucent frosted glass card with multi-stop glass fill and specular rim highlights.
+ * Watery Apple Liquid Glass card with multi-stop translucent tint, inner specular meniscus gloss,
+ * diffused ambient elevation, and directional crystal rim lighting.
  */
 @Composable
 fun LiquidGlassCard(
@@ -222,20 +233,35 @@ fun LiquidGlassCard(
 ) {
     val p = SafeNetColors.current
     val fillBrush = if (elevated) {
-        Brush.verticalGradient(colors = listOf(p.cardElevatedTop, p.cardElevatedBottom))
+        Brush.linearGradient(colors = listOf(p.cardElevatedTop, p.cardElevatedBottom))
     } else {
-        Brush.verticalGradient(colors = listOf(p.cardBackgroundTop, p.cardBackgroundBottom))
+        Brush.linearGradient(colors = listOf(p.cardBackgroundTop, p.cardBackgroundBottom))
     }
-    val rimBrush = Brush.verticalGradient(
+    val meniscusSheen = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (p.isDark) 0.14f else 0.42f),
+            Color.White.copy(alpha = 0.0f)
+        )
+    )
+    val rimBrush = Brush.linearGradient(
         colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderMid, p.liquidGlassBorderBottom)
     )
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .shadow(
+                elevation = if (elevated) 14.dp else 8.dp,
+                shape = shape,
+                ambientColor = p.shadowColor,
+                spotColor = p.shadowColor
+            )
             .clip(shape)
             .background(fillBrush)
-            .border(width = 1.dp, brush = rimBrush, shape = shape)
+            .drawBehind {
+                drawRect(brush = meniscusSheen, size = size.copy(height = size.height * 0.45f))
+            }
+            .border(width = 1.15.dp, brush = rimBrush, shape = shape)
             .padding(contentPadding),
         content = content
     )
@@ -436,8 +462,8 @@ fun LiquidPressSurface(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.965f else 1f,
-        animationSpec = spring(dampingRatio = 0.75f, stiffness = Spring.StiffnessMediumLow),
+        targetValue = if (isPressed && enabled) 0.955f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
         label = "pressScale"
     )
 
