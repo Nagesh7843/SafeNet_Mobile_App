@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -37,6 +39,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.core.lock.StrictLockPolicy
+import com.safenet.android.core.quotes.DailyQuotesRepository
 import com.safenet.android.core.state.ProtectionState
 import com.safenet.android.core.state.ProtectionStateManager
 import com.safenet.android.domain.model.DomainCategory
@@ -72,6 +75,16 @@ fun DashboardScreen(
     var longestStreakDays by remember { mutableStateOf(lockManager.getLongestStreakDays()) }
     var guardBlocksCount by remember { mutableStateOf(lockManager.getAccessibilityBlocksCount()) }
     var isHardLockout by remember { mutableStateOf(lockManager.isHardLockoutActive()) }
+
+    val todayEpochDay = remember { java.util.concurrent.TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis()) }
+    val todayQuote = remember(todayEpochDay) { DailyQuotesRepository.getQuoteForEpochDay(todayEpochDay) }
+    var activeQuoteNumber by remember { mutableStateOf(todayQuote.number) }
+    var isCurrentQuoteBookmarked by remember(activeQuoteNumber) {
+        mutableStateOf(lockManager.isQuoteBookmarked(activeQuoteNumber))
+    }
+    val displayedQuote = remember(activeQuoteNumber) {
+        DailyQuotesRepository.getQuoteByNumber(activeQuoteNumber)
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -405,6 +418,138 @@ fun DashboardScreen(
                     isActive = isAccessibilityActive,
                     modifier = Modifier.weight(1f)
                 )
+            }
+        }
+
+        // Daily Quote Glass Card (Full readable format above Clean Streak)
+        item {
+            LiquidSectionHeader("DAILY QUOTE")
+            LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${displayedQuote.number} / 100 · ${displayedQuote.category}",
+                        color = p.accentBlue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    IconButton(
+                        onClick = {
+                            isCurrentQuoteBookmarked = lockManager.toggleBookmarkedQuote(displayedQuote.number)
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isCurrentQuoteBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = if (isCurrentQuoteBookmarked) "Bookmarked" else "Bookmark quote",
+                            tint = if (isCurrentQuoteBookmarked) p.accentBlue else p.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "“${displayedQuote.quote}”",
+                    color = p.textPrimary,
+                    fontSize = 16.sp,
+                    lineHeight = 23.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "Lesson",
+                    color = p.textSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.5.sp
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = displayedQuote.lesson,
+                    color = p.textSecondary,
+                    fontSize = 13.5.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Normal
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LiquidPressSurface(
+                        onClick = {
+                            activeQuoteNumber = if (activeQuoteNumber <= 1) 100 else activeQuoteNumber - 1
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.nestedSurface
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Previous",
+                                color = p.textPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+
+                    if (activeQuoteNumber != todayQuote.number) {
+                        LiquidPressSurface(
+                            onClick = { activeQuoteNumber = todayQuote.number },
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.accentBlueSoft
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Today",
+                                    color = p.accentBlue,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    LiquidPressSurface(
+                        onClick = {
+                            activeQuoteNumber = if (activeQuoteNumber >= 100) 1 else activeQuoteNumber + 1
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.nestedSurface
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Next",
+                                color = p.accentBlue,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
 

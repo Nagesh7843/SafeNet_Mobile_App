@@ -86,6 +86,7 @@ class StrictLockManager(context: Context) {
         private const val KEY_ENFORCE_SAFESEARCH = "enforce_safesearch"
         private const val KEY_APPEARANCE_MODE = "appearance_mode"
         private const val KEY_PROTECTION_DESIRED = "protection_desired"
+        private const val KEY_BOOKMARKED_QUOTES = "bookmarked_quote_numbers"
     }
 
     init {
@@ -235,4 +236,26 @@ class StrictLockManager(context: Context) {
     var isProtectionDesired: Boolean
         get() = prefs.getBoolean(KEY_PROTECTION_DESIRED, false)
         set(value) = prefs.edit().putBoolean(KEY_PROTECTION_DESIRED, value).apply()
+
+    fun getBookmarkedQuoteNumbers(): Set<Int> {
+        val raw = prefs.getStringSet(KEY_BOOKMARKED_QUOTES, emptySet()) ?: emptySet()
+        return raw.mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun isQuoteBookmarked(number: Int): Boolean {
+        return getBookmarkedQuoteNumbers().contains(number)
+    }
+
+    fun toggleBookmarkedQuote(number: Int): Boolean {
+        val current = getBookmarkedQuoteNumbers().toMutableSet()
+        val added = if (current.contains(number)) {
+            current.remove(number)
+            false
+        } else {
+            current.add(number)
+            true
+        }
+        prefs.edit().putStringSet(KEY_BOOKMARKED_QUOTES, current.map { it.toString() }.toSet()).apply()
+        return added
+    }
 }
