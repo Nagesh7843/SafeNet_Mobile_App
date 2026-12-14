@@ -76,4 +76,16 @@ class TamperDetectionPolicyTest {
         )
         assertTrue(verdict.shouldBlock)
     }
+
+    @Test
+    fun `app info settings screen for safenet triggers immediate block`() {
+        val verdict = TamperDetectionPolicy.evaluate(
+            pkg = "com.android.settings",
+            joinedLowerText = "app info safenet open uninstall force stop storage",
+            packageName = pkgName,
+            hasRecentSafeNetContext = false
+        )
+        assertTrue(verdict.mentionsSafeNet)
+        assertTrue(verdict.shouldBlock)
+    }
 }

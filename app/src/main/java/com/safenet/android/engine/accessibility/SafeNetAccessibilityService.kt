@@ -240,7 +240,17 @@ class SafeNetAccessibilityService : AccessibilityService() {
         if (System.currentTimeMillis() - serviceConnectedAtMs < 4000L) return
 
         val texts = mutableListOf<String>()
-        collectNodeTexts(root, texts, depth = 0, maxNodes = 60)
+        collectNodeTexts(root, texts, depth = 0, maxNodes = 220)
+        // Native C++ depth-unlimited fallback lookups for deep OEM Settings trees (e.g. Vivo/OriginUI App Info)
+        listOf("SafeNet", "Uninstall", "Force stop", "Deactivate", "Turn off", "Clear data", "Device admin")
+            .forEach { query ->
+                try {
+                    root.findAccessibilityNodeInfosByText(query)?.forEach { node ->
+                        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { texts.add(it) }
+                        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { texts.add(it) }
+                    }
+                } catch (_: Exception) {}
+            }
         val joinedLower = texts.joinToString(" ").lowercase()
 
         val now = System.currentTimeMillis()
@@ -360,7 +370,7 @@ class SafeNetAccessibilityService : AccessibilityService() {
         depth: Int,
         maxNodes: Int
     ) {
-        if (node == null || depth > 10 || out.size >= maxNodes) return
+        if (node == null || depth > 28 || out.size >= maxNodes) return
         node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.add(it) }
         node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.add(it) }
         for (i in 0 until node.childCount) {

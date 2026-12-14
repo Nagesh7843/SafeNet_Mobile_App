@@ -205,15 +205,6 @@ fun LiquidGlassBackground(
                 radius = size.width * 0.75f,
                 center = Offset(size.width * 0.72f, size.height * 0.82f)
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(p.accentBlueSoft, Color.Transparent),
-                    center = Offset(size.width * 0.35f, size.height * 0.24f),
-                    radius = size.width * 0.58f
-                ),
-                radius = size.width * 0.58f,
-                center = Offset(size.width * 0.35f, size.height * 0.24f)
-            )
         }
         content()
     }
