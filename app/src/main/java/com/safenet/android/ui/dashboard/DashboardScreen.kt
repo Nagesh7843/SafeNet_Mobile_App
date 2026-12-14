@@ -8,8 +8,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -44,7 +49,11 @@ import com.safenet.android.core.lock.StrictLockPolicy
 import com.safenet.android.core.quotes.DailyQuotesRepository
 import com.safenet.android.core.state.ProtectionState
 import com.safenet.android.core.state.ProtectionStateManager
+import com.safenet.android.core.streak.HeatmapDayStatus
+import com.safenet.android.core.streak.ProtectionStreakHeatmapCalculator
+import com.safenet.android.core.streak.SecurityEventTypes
 import com.safenet.android.domain.model.DomainCategory
+import com.safenet.android.domain.model.SecurityEvent
 import com.safenet.android.engine.accessibility.AccessibilityHelper
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
@@ -78,6 +87,36 @@ fun DashboardScreen(
     var guardBlocksCount by remember { mutableStateOf(lockManager.getAccessibilityBlocksCount()) }
     var isHardLockout by remember { mutableStateOf(lockManager.isHardLockoutActive()) }
 
+    val windowMillis = ProtectionStreakHeatmapCalculator.DEFAULT_WINDOW_DAYS.toLong() * 24L * 60L * 60L * 1000L
+    fun loadHeatmapSummary(): com.safenet.android.core.streak.ProtectionStreakSummary {
+        val now = System.currentTimeMillis()
+        val events = try {
+            app.databaseHelper.getSecurityEventsSince(now - windowMillis)
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val active = details.isVpnInterfaceUp || lockManager.isStrictLockModeEnabled || lockManager.isRiskHoursEnabled
+        return ProtectionStreakHeatmapCalculator.buildHeatmap(
+            events = events,
+            isLockOrProtectionCurrentlyEnabled = active,
+            nowMs = now
+        )
+    }
+
+    var heatmapSummary by remember { mutableStateOf(loadHeatmapSummary()) }
+    var selectedHeatmapDayIndex by remember { mutableStateOf<Int?>(null) }
+    val heatmapListState = rememberLazyListState()
+
+    LaunchedEffect(details.isVpnInterfaceUp) {
+        heatmapSummary = loadHeatmapSummary()
+    }
+
+    LaunchedEffect(heatmapSummary.cells.size) {
+        if (heatmapSummary.cells.isNotEmpty()) {
+            heatmapListState.scrollToItem(heatmapSummary.cells.lastIndex)
+        }
+    }
+
     val todayEpochDay = remember { java.util.concurrent.TimeUnit.MILLISECONDS.toDays(System.currentTimeMillis()) }
     val todayQuote = remember(todayEpochDay) { DailyQuotesRepository.getQuoteForEpochDay(todayEpochDay) }
     var activeQuoteNumber by remember { mutableStateOf(todayQuote.number) }
@@ -98,6 +137,7 @@ fun DashboardScreen(
                 longestStreakDays = lockManager.getLongestStreakDays()
                 guardBlocksCount = lockManager.getAccessibilityBlocksCount()
                 isHardLockout = lockManager.isHardLockoutActive()
+                heatmapSummary = loadHeatmapSummary()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -236,6 +276,19 @@ fun DashboardScreen(
                                 passcodeInput = ""
                                 countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
                                 isHardLockout = lockManager.isHardLockoutActive()
+                                if (isHardLockout) {
+                                    try {
+                                        app.databaseHelper.recordSecurityEvent(
+                                            SecurityEvent(
+                                                timestamp = System.currentTimeMillis(),
+                                                severity = "WARNING",
+                                                eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                                description = "Attempted deactivation while locked by Strict Lock / Risk Hours"
+                                            )
+                                        )
+                                        heatmapSummary = loadHeatmapSummary()
+                                    } catch (_: Exception) {}
+                                }
                                 showDeactivateDialog = true
                             },
                             modifier = Modifier.fillMaxWidth(),
@@ -572,9 +625,13 @@ fun DashboardScreen(
             }
         }
 
-        // Clean Streak Glass Card
+        // Protection Streak Heatmap Glass Card (Single-line horizontally scrollable LeetCode style)
         item {
-            LiquidSectionHeader("CLEAN STREAK")
+            val maintainedGreen = Color(0xFF16A34A)
+            val atRiskRed = Color(0xFFEF4444)
+            val untrackedGrey = if (p.isDark) Color(0xFF2D333B) else Color(0xFFDCE1E7)
+
+            LiquidSectionHeader("PROTECTION STREAK")
             LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -582,30 +639,125 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${cleanDays}d ${cleanHours}h",
+                        text = "Protection Streak",
                         color = p.textPrimary,
-                        fontSize = 24.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    if (isHardLockout) {
-                        Text(
-                            text = "Strict Lock",
-                            color = p.accentBlue,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                    Text(
+                        text = "\uD83D\uDD25 ${heatmapSummary.currentStreakDays} ${if (heatmapSummary.currentStreakDays == 1) "day" else "days"}",
+                        color = maintainedGreen,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                LazyRow(
+                    state = heatmapListState,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(heatmapSummary.cells, key = { it.dayIndex }) { cell ->
+                        val cellColor = when (cell.status) {
+                            HeatmapDayStatus.MAINTAINED -> maintainedGreen
+                            HeatmapDayStatus.AT_RISK -> atRiskRed
+                            HeatmapDayStatus.UNTRACKED -> untrackedGrey
+                        }
+                        val isSelected = selectedHeatmapDayIndex == cell.dayIndex
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(cellColor)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            width = 1.5.dp,
+                                            color = p.textPrimary,
+                                            shape = RoundedCornerShape(4.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .clickable {
+                                    selectedHeatmapDayIndex = if (isSelected) null else cell.dayIndex
+                                }
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(14.dp))
+
+                val selectedCell = selectedHeatmapDayIndex?.let { idx ->
+                    heatmapSummary.cells.getOrNull(idx)
+                }
+                if (selectedCell != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "${selectedCell.dateLabel} · ${selectedCell.reason}",
+                        color = when (selectedCell.status) {
+                            HeatmapDayStatus.MAINTAINED -> maintainedGreen
+                            HeatmapDayStatus.AT_RISK -> atRiskRed
+                            HeatmapDayStatus.UNTRACKED -> p.textSecondary
+                        },
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(maintainedGreen)
+                        )
+                        Text(
+                            text = "Protection maintained",
+                            color = p.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(atRiskRed)
+                        )
+                        Text(
+                            text = "Protection at risk",
+                            color = p.textSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(thickness = 0.5.dp, color = p.separator)
                 Spacer(modifier = Modifier.height(12.dp))
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    CompactStat("Best streak", "${longestStreakDays}d", p.accentBlue)
-                    CompactStat("Guard blocks", guardBlocksCount.toString(), p.statusRed)
-                    CompactStat("Network", details.networkInterfaceType, p.textPrimary)
+                    CompactStat("Current streak", "${heatmapSummary.currentStreakDays}d", maintainedGreen)
+                    CompactStat("Longest streak", "${heatmapSummary.longestStreakDays}d", p.accentBlue)
+                    CompactStat("Protected days", "${heatmapSummary.protectedDaysCount}d", p.textPrimary)
                 }
             }
         }
@@ -686,6 +838,17 @@ fun DashboardScreen(
                                     showDeactivateDialog = false
                                     onAuthorizedDeactivate()
                                 } else {
+                                    try {
+                                        app.databaseHelper.recordSecurityEvent(
+                                            SecurityEvent(
+                                                timestamp = System.currentTimeMillis(),
+                                                severity = "WARNING",
+                                                eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                                description = "Incorrect PIN entered during protection deactivation"
+                                            )
+                                        )
+                                        heatmapSummary = loadHeatmapSummary()
+                                    } catch (_: Exception) {}
                                     passcodeError = "Incorrect PIN"
                                 }
                             },

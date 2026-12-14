@@ -254,6 +254,24 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return list
     }
 
+    fun getSecurityEventsSince(sinceTimestampMs: Long): List<SecurityEvent> {
+        val list = mutableListOf<SecurityEvent>()
+        readableDatabase.rawQuery(
+            "SELECT id, timestamp, severity, eventType, description FROM $TABLE_SECURITY_EVENT WHERE timestamp >= ? ORDER BY timestamp ASC",
+            arrayOf(sinceTimestampMs.toString())
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(0)
+                val ts = cursor.getLong(1)
+                val severity = cursor.getString(2)
+                val type = cursor.getString(3)
+                val desc = cursor.getString(4)
+                list.add(SecurityEvent(id, ts, severity, type, desc))
+            }
+        }
+        return list
+    }
+
     @Synchronized
     fun purgeEventHistory() {
         val db = writableDatabase

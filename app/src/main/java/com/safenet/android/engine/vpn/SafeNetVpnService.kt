@@ -131,6 +131,14 @@ class SafeNetVpnService : VpnService() {
     override fun onRevoke() {
         try {
             SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
+            SafeNetApplication.instance.databaseHelper.recordSecurityEvent(
+                com.safenet.android.domain.model.SecurityEvent(
+                    timestamp = System.currentTimeMillis(),
+                    severity = "WARNING",
+                    eventType = com.safenet.android.core.streak.SecurityEventTypes.PROTECTION_DISABLED,
+                    description = "VPN permission revoked from Android settings"
+                )
+            )
         } catch (_: Exception) {}
         ProtectionStateManager.instance.onVpnRevoked()
         stopVpn(isRevocation = true)

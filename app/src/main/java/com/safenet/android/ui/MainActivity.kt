@@ -256,6 +256,16 @@ class MainActivity : ComponentActivity() {
 
     private fun requestAuthorizedDeactivateVpn() {
         SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
+        try {
+            SafeNetApplication.instance.databaseHelper.recordSecurityEvent(
+                com.safenet.android.domain.model.SecurityEvent(
+                    timestamp = System.currentTimeMillis(),
+                    severity = "WARNING",
+                    eventType = com.safenet.android.core.streak.SecurityEventTypes.PROTECTION_DISABLED,
+                    description = "Protection deactivated after security verification"
+                )
+            )
+        } catch (_: Exception) {}
         val intent = Intent(this, SafeNetVpnService::class.java).apply {
             action = SafeNetVpnService.ACTION_STOP_VPN
             putExtra(SafeNetVpnService.EXTRA_AUTHORIZED_STOP, true)
@@ -270,6 +280,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun launchVpnService() {
+        try {
+            SafeNetApplication.instance.databaseHelper.recordSecurityEvent(
+                com.safenet.android.domain.model.SecurityEvent(
+                    timestamp = System.currentTimeMillis(),
+                    severity = "INFO",
+                    eventType = com.safenet.android.core.streak.SecurityEventTypes.PROTECTION_ENABLED,
+                    description = "VPN protection activated"
+                )
+            )
+        } catch (_: Exception) {}
         val intent = Intent(this, SafeNetVpnService::class.java).apply {
             action = SafeNetVpnService.ACTION_START_VPN
         }

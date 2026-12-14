@@ -24,8 +24,10 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
+import com.safenet.android.core.streak.SecurityEventTypes
 import com.safenet.android.core.vpn.AlwaysOnVpnHelper
 import com.safenet.android.domain.model.DomainCategory
+import com.safenet.android.domain.model.SecurityEvent
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
 
@@ -74,6 +76,16 @@ fun ProtectionScreen(
 
     fun guardWeakeningAction(action: () -> Unit) {
         if (lockManager.isHardLockoutActive() && !app.databaseHelper.hasSecurityPasscode()) {
+            try {
+                app.databaseHelper.recordSecurityEvent(
+                    SecurityEvent(
+                        timestamp = System.currentTimeMillis(),
+                        severity = "WARNING",
+                        eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                        description = "Blocked weakening attempt during Strict Lock / Risk Hours"
+                    )
+                )
+            } catch (_: Exception) {}
             Toast.makeText(
                 context,
                 "Locked by Strict Lock / Risk Hours (${riskStartHour}:00 - ${riskEndHour}:00).",
@@ -209,10 +221,30 @@ fun ProtectionScreen(
                         if (enable) {
                             strictLockMode = true
                             lockManager.isStrictLockModeEnabled = true
+                            try {
+                                app.databaseHelper.recordSecurityEvent(
+                                    SecurityEvent(
+                                        timestamp = System.currentTimeMillis(),
+                                        severity = "INFO",
+                                        eventType = SecurityEventTypes.PROTECTION_ENABLED,
+                                        description = "Strict Lock Mode enabled"
+                                    )
+                                )
+                            } catch (_: Exception) {}
                         } else {
                             guardWeakeningAction {
                                 strictLockMode = false
                                 lockManager.isStrictLockModeEnabled = false
+                                try {
+                                    app.databaseHelper.recordSecurityEvent(
+                                        SecurityEvent(
+                                            timestamp = System.currentTimeMillis(),
+                                            severity = "WARNING",
+                                            eventType = SecurityEventTypes.PROTECTION_DISABLED,
+                                            description = "Strict Lock Mode disabled"
+                                        )
+                                    )
+                                } catch (_: Exception) {}
                             }
                         }
                     }
@@ -467,6 +499,16 @@ fun ProtectionScreen(
                                 pendingPinAction = null
                                 action?.invoke()
                             } else {
+                                try {
+                                    app.databaseHelper.recordSecurityEvent(
+                                        SecurityEvent(
+                                            timestamp = System.currentTimeMillis(),
+                                            severity = "WARNING",
+                                            eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                            description = "Incorrect PIN entered during protection unlock attempt"
+                                        )
+                                    )
+                                } catch (_: Exception) {}
                                 pinError = "Incorrect PIN"
                             }
                         },
