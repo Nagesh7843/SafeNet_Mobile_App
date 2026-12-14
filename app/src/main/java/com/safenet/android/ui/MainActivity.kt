@@ -95,14 +95,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        // Manual activation: reflect current state without auto-starting VPN
+        // Strict manual activation: never auto-start VPN on app launch
         val lockMgr = SafeNetApplication.instance.strictLockManager
         if (!SafeNetVpnService.isServiceActive) {
-            if (lockMgr.isProtectionDesired && VpnService.prepare(this) == null) {
-                launchVpnService()
-            } else {
-                ProtectionStateManager.instance.onVpnStopped()
-            }
+            lockMgr.isProtectionDesired = false
+            ProtectionStateManager.instance.onVpnStopped()
         }
 
         setContent {

@@ -65,25 +65,14 @@ class TamperMonitor(
                 return false
             }
         } else {
-            // Self-Healing Watchdog: Only recover if user manually activated protection (isProtectionDesired == true)
-            val protectionDesired = try {
-                SafeNetApplication.instance.strictLockManager.isProtectionDesired
-            } catch (_: Exception) {
-                false
-            }
-            if (!SafeNetVpnService.isServiceActive && protectionDesired) {
+            // Keep protection activation strictly manual: reflect stopped state if service is inactive
+            if (!SafeNetVpnService.isServiceActive) {
+                try {
+                    SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
+                } catch (_: Exception) {}
                 val currentState = stateManager.details.value.state
                 if (currentState != ProtectionState.VPN_DISABLED && currentState != ProtectionState.NOT_CONFIGURED) {
-                    val vpnIntent = android.content.Intent(context, SafeNetVpnService::class.java).apply {
-                        action = SafeNetVpnService.ACTION_START_VPN
-                    }
-                    try {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                            context.startForegroundService(vpnIntent)
-                        } else {
-                            context.startService(vpnIntent)
-                        }
-                    } catch (e: Exception) {}
+                    stateManager.onVpnStopped()
                 }
             }
         }

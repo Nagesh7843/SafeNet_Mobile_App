@@ -69,17 +69,36 @@ class SafeNetVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val action = intent?.action ?: ACTION_START_VPN
+        val action = intent?.action
         if (action == ACTION_STOP_VPN) {
-            val isAuthorized = intent?.getBooleanExtra(EXTRA_AUTHORIZED_STOP, false) ?: false
+            val isAuthorized = intent.getBooleanExtra(EXTRA_AUTHORIZED_STOP, false)
             if (isAuthorized) {
                 android.util.Log.i("SafeNetVpnService", "ACTION_STOP_VPN authorized by security verification.")
+                try {
+                    SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
+                } catch (_: Exception) {}
                 stopVpn(isRevocation = false)
                 return START_NOT_STICKY
             } else {
                 android.util.Log.w("SafeNetVpnService", "ACTION_STOP_VPN rejected: unauthorized stop attempt.")
-                return START_STICKY
+                return START_NOT_STICKY
             }
+        }
+
+        val protectionDesired = try {
+            SafeNetApplication.instance.strictLockManager.isProtectionDesired
+        } catch (_: Exception) {
+            false
+        }
+        if (action != ACTION_START_VPN || !protectionDesired) {
+            android.util.Log.i(
+                "SafeNetVpnService",
+                "Ignoring non-manual VPN start (action=$action, desired=$protectionDesired)"
+            )
+            ProtectionStateManager.instance.onVpnStopped()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         ProtectionStateManager.instance.onVpnActivating()
@@ -102,10 +121,13 @@ class SafeNetVpnService : VpnService() {
             } catch (e2: Exception) {}
         }
         startVpn()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onRevoke() {
+        try {
+            SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
+        } catch (_: Exception) {}
         ProtectionStateManager.instance.onVpnRevoked()
         stopVpn(isRevocation = true)
         super.onRevoke()
