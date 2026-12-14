@@ -15,7 +15,7 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
 
     companion object {
         const val DATABASE_NAME = "safenet.db"
-        const val DATABASE_VERSION = 1
+        const val DATABASE_VERSION = 2
 
         // Table Names
         const val TABLE_DEVICE_CONFIG = "device_config"
@@ -28,6 +28,7 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
         const val TABLE_VPN_STATUS = "vpn_status"
         const val TABLE_BROWSER_POLICY = "browser_policy"
         const val TABLE_SECURITY_EVENT = "security_event"
+        const val TABLE_PERSONAL_GOALS = "personal_goals"
     }
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -184,10 +185,25 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
             )
         """.trimIndent())
         db.execSQL("CREATE INDEX idx_security_event_timestamp ON $TABLE_SECURITY_EVENT (timestamp)")
+
+        // 11. PersonalGoals (5 user-defined goals, never hardcoded)
+        createPersonalGoalsTable(db)
+    }
+
+    private fun createPersonalGoalsTable(db: SQLiteDatabase) {
+        db.execSQL("""
+            CREATE TABLE IF NOT EXISTS $TABLE_PERSONAL_GOALS (
+                slot INTEGER PRIMARY KEY,
+                goalText TEXT NOT NULL DEFAULT '',
+                updatedAt INTEGER NOT NULL DEFAULT 0
+            )
+        """.trimIndent())
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Versioned migrations
+        if (oldVersion < 2) {
+            createPersonalGoalsTable(db)
+        }
     }
 
     // Helper functions for common transactions
@@ -353,6 +369,43 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
             }
         }
         return list
+    }
+
+    @Synchronized
+    fun savePersonalGoals(goals: List<String>) {
+        val normalized = com.safenet.android.core.meditation.MindResetPolicy.normalizePersonalGoals(goals)
+        val db = writableDatabase
+        val now = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            for (slot in 0 until 5) {
+                val cv = ContentValues().apply {
+                    put("slot", slot)
+                    put("goalText", normalized[slot])
+                    put("updatedAt", now)
+                }
+                db.insertWithOnConflict(TABLE_PERSONAL_GOALS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun getPersonalGoals(): List<String> {
+        val slots = MutableList(5) { "" }
+        readableDatabase.rawQuery(
+            "SELECT slot, goalText FROM $TABLE_PERSONAL_GOALS ORDER BY slot ASC",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val slot = cursor.getInt(0)
+                if (slot in 0 until 5) {
+                    slots[slot] = cursor.getString(1) ?: ""
+                }
+            }
+        }
+        return slots
     }
 
     @Synchronized

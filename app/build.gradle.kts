@@ -13,8 +13,8 @@ android {
         applicationId = "com.safenet.android"
         minSdk = 28
         targetSdk = 35
-        versionCode = 19
-        versionName = "3.4.0"
+        versionCode = 20
+        versionName = "3.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -62,7 +62,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun DashboardScreen(
     onToggleVpn: () -> Unit,
-    onAuthorizedDeactivate: () -> Unit = {},
+    onStartMindReset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -144,11 +144,10 @@ fun DashboardScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var showDeactivateDialog by remember { mutableStateOf(false) }
+    var showMindResetPinDialog by remember { mutableStateOf(false) }
     var passcodeInput by remember { mutableStateOf("") }
     var passcodeError by remember { mutableStateOf<String?>(null) }
-    var countdownSeconds by remember { mutableStateOf(600) }
-    val hasPasscode = remember(showDeactivateDialog) {
+    val hasPasscode = remember(showMindResetPinDialog) {
         app.databaseHelper.hasSecurityPasscode()
     }
 
@@ -274,27 +273,12 @@ fun DashboardScreen(
                             onClick = {
                                 passcodeError = null
                                 passcodeInput = ""
-                                countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
-                                isHardLockout = lockManager.isHardLockoutActive()
-                                if (isHardLockout) {
-                                    try {
-                                        app.databaseHelper.recordSecurityEvent(
-                                            SecurityEvent(
-                                                timestamp = System.currentTimeMillis(),
-                                                severity = "WARNING",
-                                                eventType = SecurityEventTypes.DISABLE_ATTEMPT,
-                                                description = "Attempted deactivation while locked by Strict Lock / Risk Hours"
-                                            )
-                                        )
-                                        heatmapSummary = loadHeatmapSummary()
-                                    } catch (_: Exception) {}
-                                }
-                                showDeactivateDialog = true
+                                showMindResetPinDialog = true
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            containerColor = p.statusRedSoft,
-                            borderColor = p.statusRed.copy(alpha = 0.25f)
+                            containerColor = p.accentBlueSoft,
+                            borderColor = p.accentBlue.copy(alpha = 0.25f)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -303,8 +287,12 @@ fun DashboardScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (hasPasscode) "Deactivate (PIN)" else "Deactivate",
-                                    color = p.statusRed,
+                                    text = if (lockManager.isStrictLockModeEnabled) {
+                                        "15m Mind Reset (PIN)"
+                                    } else {
+                                        "Mind Reset Session"
+                                    },
+                                    color = p.accentBlue,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
                                 )
@@ -778,9 +766,9 @@ fun DashboardScreen(
         }
     }
 
-    // Liquid Glass Deactivation Dialog
-    if (showDeactivateDialog) {
-        Dialog(onDismissRequest = { showDeactivateDialog = false }) {
+    // Security PIN dialog to trigger the 15-Minute Mind Reset session (Permanent Protection remains active)
+    if (showMindResetPinDialog) {
+        Dialog(onDismissRequest = { showMindResetPinDialog = false }) {
             LiquidGlassDialogCard(
                 shape = RoundedCornerShape(26.dp),
                 contentPadding = PaddingValues(22.dp)
@@ -791,6 +779,12 @@ fun DashboardScreen(
                         fontSize = 18.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = p.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Starts the 15-minute Mind Reset meditation. SafeNet protection remains active.",
+                        fontSize = 12.sp,
+                        color = p.textSecondary
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     OutlinedTextField(
@@ -819,7 +813,7 @@ fun DashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         LiquidPressSurface(
-                            onClick = { showDeactivateDialog = false },
+                            onClick = { showMindResetPinDialog = false },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
                             containerColor = p.nestedSurface
@@ -835,8 +829,19 @@ fun DashboardScreen(
                             onClick = {
                                 val storedHash = app.databaseHelper.getSecurityPasscodeHash()
                                 if (storedHash != null && app.keyStoreHelper.verifyPasscode(passcodeInput, storedHash)) {
-                                    showDeactivateDialog = false
-                                    onAuthorizedDeactivate()
+                                    try {
+                                        app.databaseHelper.recordSecurityEvent(
+                                            SecurityEvent(
+                                                timestamp = System.currentTimeMillis(),
+                                                severity = "WARNING",
+                                                eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                                description = "Lock Mode Mind Reset triggered with verified PIN"
+                                            )
+                                        )
+                                        heatmapSummary = loadHeatmapSummary()
+                                    } catch (_: Exception) {}
+                                    showMindResetPinDialog = false
+                                    onStartMindReset()
                                 } else {
                                     try {
                                         app.databaseHelper.recordSecurityEvent(
@@ -844,7 +849,7 @@ fun DashboardScreen(
                                                 timestamp = System.currentTimeMillis(),
                                                 severity = "WARNING",
                                                 eventType = SecurityEventTypes.DISABLE_ATTEMPT,
-                                                description = "Incorrect PIN entered during protection deactivation"
+                                                description = "Incorrect PIN entered during Mind Reset unlock"
                                             )
                                         )
                                         heatmapSummary = loadHeatmapSummary()
@@ -854,91 +859,41 @@ fun DashboardScreen(
                             },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
-                            containerColor = p.statusRed
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("Deactivate", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                            }
-                        }
-                    }
-                } else {
-                    LaunchedEffect(showDeactivateDialog, countdownSeconds) {
-                        if (showDeactivateDialog && countdownSeconds > 0) {
-                            delay(1000)
-                            countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
-                        }
-                    }
-
-                    Text(
-                        text = if (isHardLockout) "Deactivation Locked" else "Deactivate Protection",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = p.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = if (isHardLockout) {
-                            "Locked by Strict Lock or Risk Hours (${lockManager.riskStartHour}:00 - ${lockManager.riskEndHour}:00)."
-                        } else if (countdownSeconds > 0) {
-                            "Wait ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)} before turning off protection."
-                        } else {
-                            "Cooldown complete. Confirm to turn off protection."
-                        },
-                        color = p.textSecondary,
-                        fontSize = 13.sp
-                    )
-                    Spacer(modifier = Modifier.height(18.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        LiquidPressSurface(
-                            onClick = {
-                                lockManager.clearDeactivationCooldown()
-                                showDeactivateDialog = false
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
                             containerColor = p.accentBlue
                         ) {
                             Box(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("Keep Active", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                Text("Begin Reset", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
-                        LiquidPressSurface(
-                            onClick = {
-                                if (!isHardLockout && countdownSeconds == 0) {
-                                    lockManager.clearDeactivationCooldown()
-                                    showDeactivateDialog = false
-                                    onAuthorizedDeactivate()
-                                }
-                            },
-                            enabled = !isHardLockout && countdownSeconds == 0,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            containerColor = if (!isHardLockout && countdownSeconds == 0) p.statusRed else p.nestedSurface
+                    }
+                } else {
+                    Text(
+                        text = "Security PIN Required",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Set a Security PIN in Settings to protect Lock Mode and start a 15-minute Mind Reset.",
+                        color = p.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    LiquidPressSurface(
+                        onClick = { showMindResetPinDialog = false },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.accentBlue
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = when {
-                                        isHardLockout -> "Locked"
-                                        countdownSeconds > 0 -> StrictLockPolicy.formatCountdownMmSs(countdownSeconds)
-                                        else -> "Deactivate"
-                                    },
-                                    color = if (!isHardLockout && countdownSeconds == 0) Color.White else p.textMuted,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 13.sp
-                                )
-                            }
+                            Text("OK", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }

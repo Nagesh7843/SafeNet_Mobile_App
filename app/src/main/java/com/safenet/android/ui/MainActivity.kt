@@ -51,6 +51,7 @@ import com.safenet.android.core.state.ProtectionStateManager
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.blocklists.BlocklistsScreen
 import com.safenet.android.ui.dashboard.DashboardScreen
+import com.safenet.android.ui.meditation.MindResetScreen
 import com.safenet.android.ui.protection.ProtectionScreen
 import com.safenet.android.ui.reports.ReportsScreen
 import com.safenet.android.ui.settings.SettingsScreen
@@ -116,9 +117,21 @@ class MainActivity : ComponentActivity() {
 
             SafeNetTheme(appearanceMode = appearanceMode) {
                 var currentDestination by remember { mutableStateOf(SafeNetDestination.HOME) }
+                var isMindResetActive by remember { mutableStateOf(lockManager.isMindResetInProgress()) }
+                val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
                 val details by ProtectionStateManager.instance.details.collectAsState()
                 val p = SafeNetColors.current
                 val backdropState = rememberLiquidBackdropState()
+
+                DisposableEffect(lifecycleOwner) {
+                    val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            isMindResetActive = lockManager.isMindResetInProgress()
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Full-bleed scrollable layer captured by RenderNode for live Liquid Glass refraction
@@ -139,9 +152,17 @@ class MainActivity : ComponentActivity() {
                             when (destination) {
                                 SafeNetDestination.HOME -> DashboardScreen(
                                     onToggleVpn = { toggleVpn() },
-                                    onAuthorizedDeactivate = { requestAuthorizedDeactivateVpn() }
+                                    onStartMindReset = {
+                                        lockManager.startMindResetSession()
+                                        isMindResetActive = true
+                                    }
                                 )
-                                SafeNetDestination.PROTECTION -> ProtectionScreen()
+                                SafeNetDestination.PROTECTION -> ProtectionScreen(
+                                    onStartMindReset = {
+                                        lockManager.startMindResetSession()
+                                        isMindResetActive = true
+                                    }
+                                )
                                 SafeNetDestination.BLOCKLISTS -> BlocklistsScreen()
                                 SafeNetDestination.ACTIVITY -> ReportsScreen()
                                 SafeNetDestination.SETTINGS -> SettingsScreen(
@@ -214,6 +235,26 @@ class MainActivity : ComponentActivity() {
                             .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
+
+                    if (isMindResetActive) {
+                        MindResetScreen(
+                            onReturnToDashboard = {
+                                try {
+                                    SafeNetApplication.instance.databaseHelper.recordSecurityEvent(
+                                        com.safenet.android.domain.model.SecurityEvent(
+                                            timestamp = System.currentTimeMillis(),
+                                            severity = "INFO",
+                                            eventType = "MIND_RESET_COMPLETED",
+                                            description = "15-minute Mind Reset completed; protection maintained"
+                                        )
+                                    )
+                                } catch (_: Exception) {}
+                                isMindResetActive = false
+                                currentDestination = SafeNetDestination.HOME
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
                 }
             }
         }
@@ -252,31 +293,6 @@ class MainActivity : ComponentActivity() {
         if (!SafeNetVpnService.isServiceActive) {
             startVpnManually()
         }
-    }
-
-    private fun requestAuthorizedDeactivateVpn() {
-        SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
-        try {
-            SafeNetApplication.instance.databaseHelper.recordSecurityEvent(
-                com.safenet.android.domain.model.SecurityEvent(
-                    timestamp = System.currentTimeMillis(),
-                    severity = "WARNING",
-                    eventType = com.safenet.android.core.streak.SecurityEventTypes.PROTECTION_DISABLED,
-                    description = "Protection deactivated after security verification"
-                )
-            )
-        } catch (_: Exception) {}
-        val intent = Intent(this, SafeNetVpnService::class.java).apply {
-            action = SafeNetVpnService.ACTION_STOP_VPN
-            putExtra(SafeNetVpnService.EXTRA_AUTHORIZED_STOP, true)
-        }
-        try {
-            startService(intent)
-        } catch (e: Exception) {
-            android.util.Log.e("MainActivity", "requestAuthorizedDeactivateVpn error: ${e.message}", e)
-        }
-        ProtectionStateManager.instance.onVpnStopped()
-        Toast.makeText(this, "Protection deactivated", Toast.LENGTH_SHORT).show()
     }
 
     private fun launchVpnService() {

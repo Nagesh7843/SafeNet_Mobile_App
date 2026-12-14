@@ -29,10 +29,12 @@ import com.safenet.android.core.vpn.AlwaysOnVpnHelper
 import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.domain.model.SecurityEvent
 import com.safenet.android.engine.vpn.SafeNetVpnService
+import com.safenet.android.ui.meditation.GoalsNarrationCard
 import com.safenet.android.ui.theme.*
 
 @Composable
 fun ProtectionScreen(
+    onStartMindReset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -69,6 +71,8 @@ fun ProtectionScreen(
     var riskHoursEnabled by remember { mutableStateOf(lockManager.isRiskHoursEnabled) }
     var riskStartHour by remember { mutableStateOf(lockManager.riskStartHour) }
     var riskEndHour by remember { mutableStateOf(lockManager.riskEndHour) }
+    var personalGoals by remember { mutableStateOf(app.databaseHelper.getPersonalGoals()) }
+    var isEditingGoals by remember { mutableStateOf(false) }
 
     var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pinInput by remember { mutableStateOf("") }
@@ -201,8 +205,11 @@ fun ProtectionScreen(
                             guardWeakeningAction {
                                 antiUninstallEnabled = false
                                 lockManager.isAntiUninstallEnabled = false
-                                dpcManager.deactivateAdmin()
-                                isAdminActive = dpcManager.isAdminActive()
+                                Toast.makeText(
+                                    context,
+                                    "Permanent protection keeps Device Admin active",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }
                     }
@@ -233,18 +240,17 @@ fun ProtectionScreen(
                             } catch (_: Exception) {}
                         } else {
                             guardWeakeningAction {
-                                strictLockMode = false
-                                lockManager.isStrictLockModeEnabled = false
                                 try {
                                     app.databaseHelper.recordSecurityEvent(
                                         SecurityEvent(
                                             timestamp = System.currentTimeMillis(),
                                             severity = "WARNING",
-                                            eventType = SecurityEventTypes.PROTECTION_DISABLED,
-                                            description = "Strict Lock Mode disabled"
+                                            eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                            description = "Verified PIN to turn off Lock Mode — starting 15m Mind Reset"
                                         )
                                     )
                                 } catch (_: Exception) {}
+                                onStartMindReset()
                             }
                         }
                     }
@@ -260,8 +266,17 @@ fun ProtectionScreen(
                             lockManager.isRiskHoursEnabled = true
                         } else {
                             guardWeakeningAction {
-                                riskHoursEnabled = false
-                                lockManager.isRiskHoursEnabled = false
+                                try {
+                                    app.databaseHelper.recordSecurityEvent(
+                                        SecurityEvent(
+                                            timestamp = System.currentTimeMillis(),
+                                            severity = "WARNING",
+                                            eventType = SecurityEventTypes.DISABLE_ATTEMPT,
+                                            description = "Verified PIN to turn off Risk Hours — starting 15m Mind Reset"
+                                        )
+                                    )
+                                } catch (_: Exception) {}
+                                onStartMindReset()
                             }
                         }
                     }
@@ -415,6 +430,21 @@ fun ProtectionScreen(
                     Text("View", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
+        }
+
+        item {
+            LiquidSectionHeader("PERSONAL GOALS")
+            GoalsNarrationCard(
+                goals = personalGoals,
+                highlightedIndex = -1,
+                isEditing = isEditingGoals,
+                onToggleEdit = { isEditingGoals = !isEditingGoals },
+                onSaveGoals = { updated ->
+                    personalGoals = updated
+                    app.databaseHelper.savePersonalGoals(updated)
+                    isEditingGoals = false
+                }
+            )
         }
 
         item {

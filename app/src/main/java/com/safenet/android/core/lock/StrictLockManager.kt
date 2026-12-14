@@ -2,6 +2,11 @@ package com.safenet.android.core.lock
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.SystemClock
+import android.provider.Settings
+import com.safenet.android.core.meditation.MindResetPolicy
+import com.safenet.android.core.meditation.MindResetTimerSnapshot
+import com.safenet.android.core.meditation.MindResetTimerState
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
@@ -62,8 +67,9 @@ object StrictLockPolicy {
 
 class StrictLockManager(context: Context) {
 
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     companion object {
         private const val PREFS_NAME = "safenet_nsfw_guard_prefs"
@@ -87,6 +93,12 @@ class StrictLockManager(context: Context) {
         private const val KEY_APPEARANCE_MODE = "appearance_mode"
         private const val KEY_PROTECTION_DESIRED = "protection_desired"
         private const val KEY_BOOKMARKED_QUOTES = "bookmarked_quote_numbers"
+        private const val KEY_MIND_RESET_ACTIVE = "mind_reset_active"
+        private const val KEY_MIND_RESET_WALL_START_MS = "mind_reset_wall_start_ms"
+        private const val KEY_MIND_RESET_WALL_DEADLINE_MS = "mind_reset_wall_deadline_ms"
+        private const val KEY_MIND_RESET_MONO_START_MS = "mind_reset_mono_start_ms"
+        private const val KEY_MIND_RESET_MONO_DEADLINE_MS = "mind_reset_mono_deadline_ms"
+        private const val KEY_MIND_RESET_BOOT_COUNT = "mind_reset_boot_count"
     }
 
     init {
@@ -257,5 +269,83 @@ class StrictLockManager(context: Context) {
         }
         prefs.edit().putStringSet(KEY_BOOKMARKED_QUOTES, current.map { it.toString() }.toSet()).apply()
         return added
+    }
+
+    fun startMindResetSession(
+        wallNowMs: Long = System.currentTimeMillis(),
+        monotonicNowMs: Long = SystemClock.elapsedRealtime(),
+        bootCount: Int = readBootCount()
+    ): MindResetTimerState {
+        // Re-entrancy guard: keep original deadline if a 15m Mind Reset is already running
+        val existing = getMindResetSnapshot(wallNowMs, monotonicNowMs, bootCount)
+        if (existing.isSessionActive && !existing.isCompleted) {
+            return getMindResetTimerState()
+        }
+        val state = MindResetPolicy.createTimerState(wallNowMs, monotonicNowMs, bootCount)
+        prefs.edit()
+            .putBoolean(KEY_MIND_RESET_ACTIVE, true)
+            .putLong(KEY_MIND_RESET_WALL_START_MS, state.wallStartMs)
+            .putLong(KEY_MIND_RESET_WALL_DEADLINE_MS, state.wallDeadlineMs)
+            .putLong(KEY_MIND_RESET_MONO_START_MS, state.monotonicStartMs)
+            .putLong(KEY_MIND_RESET_MONO_DEADLINE_MS, state.monotonicDeadlineMs)
+            .putInt(KEY_MIND_RESET_BOOT_COUNT, state.bootCountAtStart)
+            .apply()
+        return state
+    }
+
+    fun getMindResetTimerState(): MindResetTimerState {
+        return MindResetTimerState(
+            isActive = prefs.getBoolean(KEY_MIND_RESET_ACTIVE, false),
+            wallStartMs = prefs.getLong(KEY_MIND_RESET_WALL_START_MS, 0L),
+            wallDeadlineMs = prefs.getLong(KEY_MIND_RESET_WALL_DEADLINE_MS, 0L),
+            monotonicStartMs = prefs.getLong(KEY_MIND_RESET_MONO_START_MS, 0L),
+            monotonicDeadlineMs = prefs.getLong(KEY_MIND_RESET_MONO_DEADLINE_MS, 0L),
+            bootCountAtStart = prefs.getInt(KEY_MIND_RESET_BOOT_COUNT, -1)
+        )
+    }
+
+    fun getMindResetSnapshot(
+        wallNowMs: Long = System.currentTimeMillis(),
+        monotonicNowMs: Long = SystemClock.elapsedRealtime(),
+        bootCount: Int = readBootCount()
+    ): MindResetTimerSnapshot {
+        val state = getMindResetTimerState()
+        return MindResetPolicy.evaluateTimer(
+            state = state,
+            wallNowMs = wallNowMs,
+            monotonicNowMs = monotonicNowMs,
+            currentBootCount = bootCount
+        )
+    }
+
+    fun isMindResetInProgress(): Boolean {
+        val snap = getMindResetSnapshot()
+        return snap.isSessionActive
+    }
+
+    /**
+     * Dismisses the full-screen Mind Reset view ONLY after the 15-minute cooldown has finished.
+     * Never disables SafeNet protection.
+     */
+    fun dismissCompletedMindResetSession(): Boolean {
+        val snap = getMindResetSnapshot()
+        if (!snap.isCompleted) return false
+        prefs.edit()
+            .putBoolean(KEY_MIND_RESET_ACTIVE, false)
+            .remove(KEY_MIND_RESET_WALL_START_MS)
+            .remove(KEY_MIND_RESET_WALL_DEADLINE_MS)
+            .remove(KEY_MIND_RESET_MONO_START_MS)
+            .remove(KEY_MIND_RESET_MONO_DEADLINE_MS)
+            .remove(KEY_MIND_RESET_BOOT_COUNT)
+            .apply()
+        return true
+    }
+
+    private fun readBootCount(): Int {
+        return try {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        } catch (_: Exception) {
+            -1
+        }
     }
 }
