@@ -244,6 +244,7 @@ fun SettingsScreen(
                     LiquidPressSurface(
                         onClick = {
                             try {
+                                lockManager.grantDeviceAdminActivationWindow()
                                 context.startActivity(dpcManager.createAddDeviceAdminIntent())
                             } catch (_: Exception) {
                                 Toast.makeText(context, "Open Settings -> Security -> Device Admin -> SafeNet", Toast.LENGTH_LONG).show()

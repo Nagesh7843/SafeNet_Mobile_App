@@ -88,4 +88,23 @@ class TamperDetectionPolicyTest {
         assertTrue(verdict.mentionsSafeNet)
         assertTrue(verdict.shouldBlock)
     }
+
+    @Test
+    fun `activating device admin screen is allowed while deactivating is blocked`() {
+        val activateVerdict = TamperDetectionPolicy.evaluate(
+            pkg = "com.android.settings",
+            joinedLowerText = "activate device admin app? safenet enables system protection against unauthorized app removal. cancel activate this device admin app",
+            packageName = pkgName,
+            hasRecentSafeNetContext = false
+        )
+        assertFalse(activateVerdict.shouldBlock)
+
+        val deactivateVerdict = TamperDetectionPolicy.evaluate(
+            pkg = "com.android.settings",
+            joinedLowerText = "device admin app safenet deactivate this device admin app",
+            packageName = pkgName,
+            hasRecentSafeNetContext = false
+        )
+        assertTrue(deactivateVerdict.shouldBlock)
+    }
 }

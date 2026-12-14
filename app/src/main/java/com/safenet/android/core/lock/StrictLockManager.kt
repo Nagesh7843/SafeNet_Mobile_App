@@ -86,6 +86,7 @@ class StrictLockManager(context: Context) {
         private const val KEY_ACCESSIBILITY_BLOCKS = "accessibility_blocks_count"
         private const val KEY_CUSTOM_KEYWORDS = "custom_keywords_set"
         private const val KEY_TEMP_UNLOCK_UNTIL_MS = "temp_unlock_until_ms"
+        private const val KEY_ADMIN_ACTIVATION_WINDOW_UNTIL_MS = "admin_activation_window_until_ms"
         private const val KEY_COOLDOWN_STARTED_AT_MS = "deactivation_cooldown_started_at_ms"
         private const val KEY_UPSTREAM_PROVIDER = "upstream_dns_provider"
         private const val KEY_CUSTOM_UPSTREAM_IP = "custom_upstream_ip"
@@ -205,6 +206,14 @@ class StrictLockManager(context: Context) {
 
     fun isTemporarySettingsUnlocked(): Boolean {
         return System.currentTimeMillis() < prefs.getLong(KEY_TEMP_UNLOCK_UNTIL_MS, 0L)
+    }
+
+    fun grantDeviceAdminActivationWindow(durationMs: Long = 30_000L) {
+        prefs.edit().putLong(KEY_ADMIN_ACTIVATION_WINDOW_UNTIL_MS, System.currentTimeMillis() + durationMs).apply()
+    }
+
+    fun isWithinDeviceAdminActivationWindow(): Boolean {
+        return System.currentTimeMillis() < prefs.getLong(KEY_ADMIN_ACTIVATION_WINDOW_UNTIL_MS, 0L)
     }
 
     fun getRemainingUnlockSeconds(): Int {

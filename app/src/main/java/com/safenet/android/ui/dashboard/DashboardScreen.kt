@@ -273,8 +273,8 @@ fun DashboardScreen(
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            containerColor = p.accentBlueSoft,
-                            borderColor = p.accentBlue.copy(alpha = 0.25f)
+                            containerColor = p.statusRedSoft,
+                            borderColor = p.statusRed.copy(alpha = 0.25f)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -283,12 +283,8 @@ fun DashboardScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = if (lockManager.isStrictLockModeEnabled) {
-                                        "15m Mind Reset (PIN)"
-                                    } else {
-                                        "Mind Reset Session"
-                                    },
-                                    color = p.accentBlue,
+                                    text = "Deactivate Protection",
+                                    color = p.statusRed,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 14.sp
                                 )
@@ -349,6 +345,7 @@ fun DashboardScreen(
                         LiquidPressSurface(
                             onClick = {
                                 try {
+                                    lockManager.grantDeviceAdminActivationWindow()
                                     context.startActivity(dpcManager.createAddDeviceAdminIntent())
                                 } catch (_: Exception) {
                                     Toast.makeText(context, "Open Settings -> Security -> Device Admin -> SafeNet", Toast.LENGTH_LONG).show()

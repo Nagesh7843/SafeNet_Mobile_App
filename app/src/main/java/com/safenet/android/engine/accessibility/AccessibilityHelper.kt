@@ -77,8 +77,9 @@ object TamperDetectionPolicy {
         "forget vpn",
         "turn off",
         "use safenet",
-        "device admin",
-        "admin app",
+        "deactivate device admin",
+        "remove device admin",
+        "remove admin",
         "remove app",
         "delete app"
     )
@@ -115,6 +116,20 @@ object TamperDetectionPolicy {
         hasRecentSafeNetContext: Boolean
     ): Evaluation {
         val mentionsSafeNet = joinedLowerText.contains("safenet") || joinedLowerText.contains(packageName)
+
+        // Allow Android's Device Admin activation prompt cleanly (never confuse activate with deactivate)
+        val isDeactivating = joinedLowerText.contains("deactivate") ||
+            joinedLowerText.contains("turn off") ||
+            joinedLowerText.contains("remove active") ||
+            joinedLowerText.contains("remove this device admin")
+        val isActivatingDeviceAdmin = !isDeactivating && (
+            joinedLowerText.contains("activate this device admin") ||
+                joinedLowerText.contains("activate device admin") ||
+                joinedLowerText.contains("enables system protection")
+            )
+        if (isActivatingDeviceAdmin) {
+            return Evaluation(mentionsSafeNet = mentionsSafeNet, shouldBlock = false)
+        }
 
         val shouldBlock = when {
             INSTALLER_PACKAGES.contains(pkg) ->

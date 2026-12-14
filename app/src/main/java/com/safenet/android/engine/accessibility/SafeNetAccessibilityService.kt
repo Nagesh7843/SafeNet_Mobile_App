@@ -236,13 +236,15 @@ class SafeNetAccessibilityService : AccessibilityService() {
 
         if (!lockMgr.isAntiUninstallEnabled && !lockMgr.isHardLockoutActive()) return
         if (lockMgr.isTemporarySettingsUnlocked() && !lockMgr.isHardLockoutActive()) return
+        // Allow initial Device Admin activation prompt only while Device Admin is not yet active
+        if (!app.dpcManager.isAdminActive() && lockMgr.isWithinDeviceAdminActivationWindow()) return
         // Allow 4s grace window immediately after user enables Accessibility Service
         if (System.currentTimeMillis() - serviceConnectedAtMs < 4000L) return
 
         val texts = mutableListOf<String>()
         collectNodeTexts(root, texts, depth = 0, maxNodes = 220)
         // Native C++ depth-unlimited fallback lookups for deep OEM Settings trees (e.g. Vivo/OriginUI App Info)
-        listOf("SafeNet", "Uninstall", "Force stop", "Deactivate", "Turn off", "Clear data", "Device admin")
+        listOf("SafeNet", "Uninstall", "Force stop", "Deactivate", "Turn off", "Clear data")
             .forEach { query ->
                 try {
                     root.findAccessibilityNodeInfosByText(query)?.forEach { node ->

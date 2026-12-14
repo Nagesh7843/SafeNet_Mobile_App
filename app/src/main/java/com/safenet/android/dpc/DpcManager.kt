@@ -30,7 +30,7 @@ class DpcManager(private val context: Context) {
             putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
             putExtra(
                 DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "Prevents direct uninstallation of SafeNet without authorization."
+                "Enables system protection against unauthorized app removal."
             )
         }
     }

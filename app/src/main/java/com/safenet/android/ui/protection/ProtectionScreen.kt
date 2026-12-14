@@ -198,6 +198,7 @@ fun ProtectionScreen(
                             lockManager.isAntiUninstallEnabled = true
                             if (!dpcManager.isAdminActive()) {
                                 try {
+                                    lockManager.grantDeviceAdminActivationWindow()
                                     context.startActivity(dpcManager.createAddDeviceAdminIntent())
                                 } catch (_: Exception) {}
                             }
