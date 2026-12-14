@@ -23,6 +23,7 @@ This master document provides an exhaustive, unified record of the architecture,
 | **Version 2.2.0 APK (Anti-Clear & Auto-Active)** | `d:\safe_pc_app\releases\SafeNet_v2.2.0_anti_clear.apk` | **40.20 MB** (Hash verified, Auto-Active + Clear Data Protected) |
 | **Version 2.3.0 APK (Auto-Start & Guarded Lock)** | `d:\safe_pc_app\releases\SafeNet_v2.3.0_auto_guard.apk` | **40.27 MB** (Hash verified, Instant Auto-Start + PIN/Challenge Deactivation) |
 | **Version 2.4.1 APK (NSFW Guard & 10-Min Cooldown)** | `d:\safe_pc_app\releases\SafeNet_v2.4.1_10min_guard.apk` | **40.43 MB** (Hash verified, Accessibility Keyword/Tamper Guard + 10-Min Lock + DNS/DB Fixes) |
+| **Version 3.0.0 APK (Liquid Glass UI)** | `d:\safe_pc_app\releases\SafeNet_v3.0.0_liquid_glass.apk` | **iOS Liquid Glass Redesign** (Translucent Frosted Glass UI, Light/Dark Themes, Floating Nav) |
 | **Git Commit 1 (v1.0.0)** | Commit hash: `2fe3e7f` | `Release v1.0.0: SafeNet Mobile App Baseline` |
 | **Git Commit 2 (v2.0.0)** | Commit hash: `e122bab` | `feat(v2.0.0): SafeNet Mobile App Hardened Protection, Launcher Independence and Recovery` |
 | **Automated Test Suite** | 32 Unit Tests in `app/src/test` | **100% Passed (32/32 tests successful in 18s)** |
@@ -936,6 +937,23 @@ This release guarantees that SafeNet **starts protection automatically immediate
 
 ---
 
+## 12. Version 3.0.0 (Liquid Glass UI Redesign)
+
+### 12.1. Design System & Architecture
+- **Liquid Glass Design Language (`Color.kt`, `Theme.kt`, `GlassComponents.kt`):**
+  - Pure white & soft icy-blue gradient backdrop with ambient orbs (`LightLiquidPalette`) and matching deep charcoal frosted glass (`DarkLiquidPalette`), plus user-selectable `Light`, `Dark`, and `System` appearance modes.
+  - Translucent frosted glass cards (`LiquidGlassCard`) with vertical specular highlight borders and natural shadows.
+  - Floating translucent bottom navigation bar (`LiquidGlassFloatingBar`) with native Android 12+ (`API 31+`) `RenderEffect` background blur and spring-animated active pills across 5 core tabs (`Home`, `Protection`, `Blocklists`, `Activity`, `Settings`).
+- **Functional Preservation:** Zero changes to VPN/DNS interception, auto-activation, NSFW keyword engine, Accessibility Guard, Anti-Uninstall lock, Security PIN, 10-minute cooldown, Strict Lock Mode, Storm Mode, or SQLite persistence.
+
+### 12.2. Release Details
+- **APK Filename:** `SafeNet_v3.0.0_liquid_glass.apk`
+- **Version Code:** `9`
+- **Version Name:** `3.0.0-liquid-glass`
+- **Automated Tests:** 44 passed, 0 failed across 9 unit test suites (`gradlew.bat test`).
+
+---
+
 ## 11. Version 2.4.1 (SafeNet NSFW Guard, Anti-Uninstall Shield & 10-Minute Cooldown)
 
 ### 11.1. Release Objective
@@ -962,6 +980,23 @@ This release upgrades SafeNet into a multi-layer content and tamper defense suit
 - **Version Name:** `2.4.1-10min-guard`
 - **Automated Tests:** 44 passed, 0 failed across 9 unit test suites (`gradlew.bat test`).
 - **Signing:** Debug Keystore signed (installs directly on Android 9.0 to Android 15)
+
+---
+
+## 12. Version 3.0.0 (Liquid Glass UI Redesign)
+
+### 12.1. Design System & Architecture
+- **Liquid Glass Design Language (`Color.kt`, `Theme.kt`, `GlassComponents.kt`):**
+  - Pure white & soft icy-blue gradient backdrop with ambient orbs (`LightLiquidPalette`) and matching deep charcoal frosted glass (`DarkLiquidPalette`), plus user-selectable `Light`, `Dark`, and `System` appearance modes.
+  - Translucent frosted glass cards (`LiquidGlassCard`) with vertical specular highlight borders and natural shadows.
+  - Floating translucent bottom navigation bar (`LiquidGlassFloatingBar`) with native Android 12+ (`API 31+`) `RenderEffect` background blur and spring-animated active pills across 5 core tabs (`Home`, `Protection`, `Blocklists`, `Activity`, `Settings`).
+- **Functional Preservation:** Zero changes to VPN/DNS interception, auto-activation, NSFW keyword engine, Accessibility Guard, Anti-Uninstall lock, Security PIN, 10-minute cooldown, Strict Lock Mode, Storm Mode, or SQLite persistence.
+
+### 12.2. Release Details
+- **APK Filename:** `SafeNet_v3.0.0_liquid_glass.apk`
+- **Version Code:** `9`
+- **Version Name:** `3.0.0-liquid-glass`
+- **Automated Tests:** 44 passed, 0 failed across 9 unit test suites (`gradlew.bat test`).
 
 
 

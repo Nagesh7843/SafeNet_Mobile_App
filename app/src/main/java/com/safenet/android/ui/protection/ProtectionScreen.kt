@@ -2,25 +2,24 @@ package com.safenet.android.ui.protection
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.engine.vpn.SafeNetVpnService
@@ -33,14 +32,18 @@ fun ProtectionScreen(
     val context = LocalContext.current
     val app = SafeNetApplication.instance
     val dpcManager = app.dpcManager
+    val browserManager = app.browserPolicyManager
     val lockManager = app.strictLockManager
     val nsfwEngine = app.nsfwKeywordEngine
     val filterEngine = SafeNetVpnService.filterEngine
+    val p = SafeNetColors.current
 
     var isLockdown by remember { mutableStateOf(dpcManager.isAlwaysOnLockdownEnabled()) }
     var safeSearchEnabled by remember { mutableStateOf(filterEngine.enforceSafeSearch) }
+    var isChromeRestricted by remember { mutableStateOf(browserManager.isChromeIncognitoRestricted()) }
+    var browsers by remember { mutableStateOf(browserManager.getInstalledBrowsers()) }
+    var showBrowsersDialog by remember { mutableStateOf(false) }
 
-    // SafeNet NSFW Guard & Strict Lock states
     var keywordBlockingEnabled by remember { mutableStateOf(lockManager.isKeywordBlockingEnabled) }
     var socialNsfwEnabled by remember { mutableStateOf(lockManager.isSocialNsfwBlockingEnabled) }
     var shortsReelsEnabled by remember { mutableStateOf(lockManager.isShortsReelsBlockingEnabled) }
@@ -50,7 +53,6 @@ fun ProtectionScreen(
     var riskStartHour by remember { mutableStateOf(lockManager.riskStartHour) }
     var riskEndHour by remember { mutableStateOf(lockManager.riskEndHour) }
 
-    // PIN verification dialog for weakening any protection toggle
     var pendingPinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pinInput by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
@@ -59,7 +61,7 @@ fun ProtectionScreen(
         if (lockManager.isHardLockoutActive() && !app.databaseHelper.hasSecurityPasscode()) {
             Toast.makeText(
                 context,
-                "Locked by Strict Lock / Risk Hours (${riskStartHour}:00 - ${riskEndHour}:00). Cannot weaken protection now.",
+                "Locked by Strict Lock / Risk Hours (${riskStartHour}:00 - ${riskEndHour}:00).",
                 Toast.LENGTH_LONG
             ).show()
             return
@@ -73,7 +75,6 @@ fun ProtectionScreen(
         }
     }
 
-    // Track category toggle states
     val categoryStates = remember {
         mutableStateMapOf<DomainCategory, Boolean>().apply {
             for (cat in DomainCategory.values()) {
@@ -85,206 +86,164 @@ fun ProtectionScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberBackground)
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // NSFW, Keyword & Distraction Guard Section
         item {
-            Text(
-                text = "NSFW, KEYWORD & TAMPER GUARD",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ProtectionSwitchRow(
-                        title = "Browser NSFW URL & Keyword Blocker",
-                        description = "Inspects Chrome, Firefox, Edge & search bars to block explicit keywords instantly.",
-                        isChecked = keywordBlockingEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                keywordBlockingEnabled = true
-                                lockManager.isKeywordBlockingEnabled = true
-                                nsfwEngine.keywordBlockingEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    keywordBlockingEnabled = false
-                                    lockManager.isKeywordBlockingEnabled = false
-                                    nsfwEngine.keywordBlockingEnabled = false
-                                }
+            LiquidSectionHeader("NSFW & TAMPER GUARD")
+            LiquidGlassCard {
+                GlassSwitchRow(
+                    title = "Browser Keyword Blocker",
+                    subtitle = "Blocks explicit URLs and search queries",
+                    checked = keywordBlockingEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            keywordBlockingEnabled = true
+                            lockManager.isKeywordBlockingEnabled = true
+                            nsfwEngine.keywordBlockingEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                keywordBlockingEnabled = false
+                                lockManager.isKeywordBlockingEnabled = false
+                                nsfwEngine.keywordBlockingEnabled = false
                             }
-                        },
-                        icon = Icons.Default.SearchOff
-                    )
-
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                    ProtectionSwitchRow(
-                        title = "Social & Reddit NSFW Filter",
-                        description = "Blocks adult subreddits (/r/nsfw, /r/gonewild) and adult social redirects.",
-                        isChecked = socialNsfwEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                socialNsfwEnabled = true
-                                lockManager.isSocialNsfwBlockingEnabled = true
-                                nsfwEngine.socialNsfwBlockingEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    socialNsfwEnabled = false
-                                    lockManager.isSocialNsfwBlockingEnabled = false
-                                    nsfwEngine.socialNsfwBlockingEnabled = false
-                                }
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "Social & Reddit NSFW",
+                    subtitle = "Blocks adult subreddits and links",
+                    checked = socialNsfwEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            socialNsfwEnabled = true
+                            lockManager.isSocialNsfwBlockingEnabled = true
+                            nsfwEngine.socialNsfwBlockingEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                socialNsfwEnabled = false
+                                lockManager.isSocialNsfwBlockingEnabled = false
+                                nsfwEngine.socialNsfwBlockingEnabled = false
                             }
-                        },
-                        icon = Icons.Default.Forum
-                    )
-
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                    ProtectionSwitchRow(
-                        title = "Shorts, Reels & TikTok Blocker",
-                        description = "Blocks YouTube Shorts, Instagram Reels, Facebook Reels, and TikTok feeds.",
-                        isChecked = shortsReelsEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                shortsReelsEnabled = true
-                                lockManager.isShortsReelsBlockingEnabled = true
-                                nsfwEngine.shortsReelsBlockingEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    shortsReelsEnabled = false
-                                    lockManager.isShortsReelsBlockingEnabled = false
-                                    nsfwEngine.shortsReelsBlockingEnabled = false
-                                }
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "Shorts, Reels & TikTok",
+                    subtitle = "Blocks short-form video feeds",
+                    checked = shortsReelsEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            shortsReelsEnabled = true
+                            lockManager.isShortsReelsBlockingEnabled = true
+                            nsfwEngine.shortsReelsBlockingEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                shortsReelsEnabled = false
+                                lockManager.isShortsReelsBlockingEnabled = false
+                                nsfwEngine.shortsReelsBlockingEnabled = false
                             }
-                        },
-                        icon = Icons.Default.PlayDisabled
-                    )
-
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                    ProtectionSwitchRow(
-                        title = "Anti-Uninstall & Settings Tamper Lock",
-                        description = "Prevents opening SafeNet Uninstall, Force Stop, Clear Data, or disabling VPN/Accessibility.",
-                        isChecked = antiUninstallEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                antiUninstallEnabled = true
-                                lockManager.isAntiUninstallEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    antiUninstallEnabled = false
-                                    lockManager.isAntiUninstallEnabled = false
-                                }
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "Anti-Uninstall Lock",
+                    subtitle = "Blocks uninstall, Force Stop, and Clear Data",
+                    checked = antiUninstallEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            antiUninstallEnabled = true
+                            lockManager.isAntiUninstallEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                antiUninstallEnabled = false
+                                lockManager.isAntiUninstallEnabled = false
                             }
-                        },
-                        icon = Icons.Default.AdminPanelSettings
-                    )
-                }
+                        }
+                    }
+                )
             }
         }
 
-        // Strict Lock & Storm Mode (Risk Hours)
         item {
-            Text(
-                text = "STRICT LOCK & STORM MODE (RISK HOURS)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ProtectionSwitchRow(
-                        title = "Strict Lock Mode",
-                        description = "Locks all porn/NSFW filters and prevents deactivation without Security PIN.",
-                        isChecked = strictLockMode,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                strictLockMode = true
-                                lockManager.isStrictLockModeEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    strictLockMode = false
-                                    lockManager.isStrictLockModeEnabled = false
-                                }
+            LiquidSectionHeader("LOCK MODES")
+            LiquidGlassCard {
+                GlassSwitchRow(
+                    title = "Strict Lock Mode",
+                    subtitle = "Prevents disabling without PIN",
+                    checked = strictLockMode,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            strictLockMode = true
+                            lockManager.isStrictLockModeEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                strictLockMode = false
+                                lockManager.isStrictLockModeEnabled = false
                             }
-                        },
-                        icon = Icons.Default.EnhancedEncryption
-                    )
-
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                    ProtectionSwitchRow(
-                        title = "Scheduled Risk Hours (Storm Mode)",
-                        description = "Enforces strict unbypassable lockout during high-risk hours ($riskStartHour:00 – $riskEndHour:00).",
-                        isChecked = riskHoursEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                riskHoursEnabled = true
-                                lockManager.isRiskHoursEnabled = true
-                            } else {
-                                guardWeakeningAction {
-                                    riskHoursEnabled = false
-                                    lockManager.isRiskHoursEnabled = false
-                                }
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "Storm Mode (Risk Hours)",
+                    subtitle = "Active ${riskStartHour}:00 – ${riskEndHour}:00",
+                    checked = riskHoursEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            riskHoursEnabled = true
+                            lockManager.isRiskHoursEnabled = true
+                        } else {
+                            guardWeakeningAction {
+                                riskHoursEnabled = false
+                                lockManager.isRiskHoursEnabled = false
                             }
-                        },
-                        icon = Icons.Default.Bedtime
-                    )
+                        }
+                    }
+                )
 
-                    if (riskHoursEnabled) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            listOf(
-                                Triple("Night (22–07)", 22, 7),
-                                Triple("Late (21–08)", 21, 8),
-                                Triple("24h Lock", 0, 0)
-                            ).forEach { (label, s, e) ->
-                                val selected = riskStartHour == s && riskEndHour == e
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!lockManager.isCurrentlyInRiskHours() || app.databaseHelper.hasSecurityPasscode()) {
-                                            guardWeakeningAction {
-                                                riskStartHour = s
-                                                riskEndHour = e
-                                                lockManager.riskStartHour = s
-                                                lockManager.riskEndHour = e
-                                            }
+                if (riskHoursEnabled) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf(
+                            Triple("22–07", 22, 7),
+                            Triple("21–08", 21, 8),
+                            Triple("24h", 0, 0)
+                        ).forEach { (label, s, e) ->
+                            val selected = riskStartHour == s && riskEndHour == e
+                            LiquidPressSurface(
+                                onClick = {
+                                    if (!lockManager.isCurrentlyInRiskHours() || app.databaseHelper.hasSecurityPasscode()) {
+                                        guardWeakeningAction {
+                                            riskStartHour = s
+                                            riskEndHour = e
+                                            lockManager.riskStartHour = s
+                                            lockManager.riskEndHour = e
                                         }
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (selected) CyberGreenGlow else CyberSurface,
-                                        contentColor = if (selected) CyberGreen else TextSecondary
-                                    ),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                containerColor = if (selected) p.accentBlueSoft else p.glassNestedSurface,
+                                borderColor = if (selected) p.accentBlue else null
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        text = label,
+                                        color = if (selected) p.accentBlue else p.textSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
@@ -293,222 +252,254 @@ fun ProtectionScreen(
             }
         }
 
-        // Enforced System Hardening Section
         item {
-            Text(
-                text = "OS-LEVEL LOCKDOWN & SAFESEARCH",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    ProtectionSwitchRow(
-                        title = "Always-On VPN Lockdown",
-                        description = "Drops all network egress if SafeNet is stopped. Requires Device Owner.",
-                        isChecked = isLockdown,
-                        onCheckedChange = { enable ->
-                            if (dpcManager.isDeviceOwner()) {
-                                dpcManager.setAlwaysOnVpn(enable)
-                                isLockdown = dpcManager.isAlwaysOnLockdownEnabled()
-                            } else {
-                                Toast.makeText(context, "Requires Device Owner mode (see Settings).", Toast.LENGTH_SHORT).show()
+            LiquidSectionHeader("SYSTEM & BROWSERS")
+            LiquidGlassCard {
+                GlassSwitchRow(
+                    title = "Always-On VPN Lockdown",
+                    subtitle = "Requires Device Owner",
+                    checked = isLockdown,
+                    onCheckedChange = { enable ->
+                        if (dpcManager.isDeviceOwner()) {
+                            dpcManager.setAlwaysOnVpn(enable)
+                            isLockdown = dpcManager.isAlwaysOnLockdownEnabled()
+                        } else {
+                            Toast.makeText(context, "Requires Device Owner mode", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "SafeSearch Enforcement",
+                    subtitle = "Google, Bing, YouTube, DuckDuckGo",
+                    checked = safeSearchEnabled,
+                    onCheckedChange = { enable ->
+                        if (enable) {
+                            safeSearchEnabled = true
+                            filterEngine.enforceSafeSearch = true
+                            lockManager.isSafeSearchEnforced = true
+                        } else {
+                            guardWeakeningAction {
+                                safeSearchEnabled = false
+                                filterEngine.enforceSafeSearch = false
+                                lockManager.isSafeSearchEnforced = false
                             }
-                        },
-                        icon = Icons.Default.Lock
-                    )
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                GlassSwitchRow(
+                    title = "Chrome Incognito Lock",
+                    subtitle = if (dpcManager.isDeviceOwner()) {
+                        if (isChromeRestricted) "Disabled" else "Allowed"
+                    } else {
+                        "Requires Device Owner"
+                    },
+                    checked = isChromeRestricted,
+                    enabled = dpcManager.isDeviceOwner(),
+                    onCheckedChange = { disable ->
+                        if (dpcManager.isDeviceOwner()) {
+                            browserManager.enforceChromeIncognitoRestriction(disable)
+                            isChromeRestricted = browserManager.isChromeIncognitoRestricted()
+                            browsers = browserManager.getInstalledBrowsers()
+                        }
+                    }
+                )
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            browsers = browserManager.getInstalledBrowsers()
+                            showBrowsersDialog = true
+                        }
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("Installed Browsers", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("${browsers.count { it.isInstalled }} detected", color = p.textSecondary, fontSize = 12.sp)
+                    }
+                    Text("View", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
 
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
-
-                    ProtectionSwitchRow(
-                        title = "DNS Safe Search Enforcement",
-                        description = "Rewrites Google, Bing, YouTube, and DuckDuckGo DNS to strict safe VIPs.",
-                        isChecked = safeSearchEnabled,
-                        onCheckedChange = { enable ->
-                            if (enable) {
-                                safeSearchEnabled = true
-                                filterEngine.enforceSafeSearch = true
-                                lockManager.isSafeSearchEnforced = true
+        item {
+            LiquidSectionHeader("CATEGORIES")
+            LiquidGlassCard {
+                DomainCategory.values().forEachIndexed { index, category ->
+                    if (index > 0) {
+                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 10.dp))
+                    }
+                    val currentVal = categoryStates[category] ?: category.defaultEnabled
+                    GlassSwitchRow(
+                        title = category.title,
+                        subtitle = category.description,
+                        checked = currentVal,
+                        onCheckedChange = { enabled ->
+                            if (enabled) {
+                                categoryStates[category] = true
+                                filterEngine.setCategoryEnabled(category, true)
+                                app.databaseHelper.saveCategoryToggle(category.id, true)
                             } else {
                                 guardWeakeningAction {
-                                    safeSearchEnabled = false
-                                    filterEngine.enforceSafeSearch = false
-                                    lockManager.isSafeSearchEnforced = false
+                                    categoryStates[category] = false
+                                    filterEngine.setCategoryEnabled(category, false)
+                                    app.databaseHelper.saveCategoryToggle(category.id, false)
                                 }
                             }
-                        },
-                        icon = Icons.Default.Search
-                    )
-                }
-            }
-        }
-
-        // Domain Categories Filtering Section
-        item {
-            Text(
-                text = "CONTENT FILTERING CATEGORIES",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    DomainCategory.values().forEachIndexed { index, category ->
-                        if (index > 0) {
-                            Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 12.dp))
                         }
-                        val currentVal = categoryStates[category] ?: category.defaultEnabled
-                        ProtectionSwitchRow(
-                            title = category.title,
-                            description = category.description,
-                            isChecked = currentVal,
-                            onCheckedChange = { enabled ->
-                                if (enabled) {
-                                    categoryStates[category] = true
-                                    filterEngine.setCategoryEnabled(category, true)
-                                    app.databaseHelper.saveCategoryToggle(category.id, true)
-                                } else {
-                                    guardWeakeningAction {
-                                        categoryStates[category] = false
-                                        filterEngine.setCategoryEnabled(category, false)
-                                        app.databaseHelper.saveCategoryToggle(category.id, false)
-                                    }
-                                }
-                            },
-                            icon = getCategoryIcon(category)
-                        )
-                    }
+                    )
                 }
             }
         }
     }
 
     if (pendingPinAction != null) {
-        AlertDialog(
-            onDismissRequest = { pendingPinAction = null },
-            title = { Text("Security PIN Required", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text(
-                        text = "Enter your Security Passcode to modify protection rules.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
+        Dialog(onDismissRequest = { pendingPinAction = null }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                Text("Enter Security PIN", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = {
+                        pinInput = it
+                        pinError = null
+                    },
+                    label = { Text("PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.accentBlue,
+                        unfocusedBorderColor = p.divider
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = pinInput,
-                        onValueChange = {
-                            pinInput = it
-                            pinError = null
+                )
+                if (pinError != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(pinError!!, color = p.statusRed, fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
+                        onClick = { pendingPinAction = null },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    LiquidPressSurface(
+                        onClick = {
+                            val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                            if (storedHash != null && app.keyStoreHelper.verifyPasscode(pinInput, storedHash)) {
+                                val action = pendingPinAction
+                                pendingPinAction = null
+                                action?.invoke()
+                            } else {
+                                pinError = "Incorrect PIN"
+                            }
                         },
-                        label = { Text("Security Passcode") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyberGreen,
-                            unfocusedBorderColor = CyberCardBorder
-                        )
-                    )
-                    if (pinError != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(pinError!!, color = CyberRed, fontSize = 11.sp)
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.statusRed
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Unlock", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val storedHash = app.databaseHelper.getSecurityPasscodeHash()
-                        if (storedHash != null && app.keyStoreHelper.verifyPasscode(pinInput, storedHash)) {
-                            val action = pendingPinAction
-                            pendingPinAction = null
-                            action?.invoke()
-                        } else {
-                            pinError = "Incorrect passcode."
+            }
+        }
+    }
+
+    if (showBrowsersDialog) {
+        Dialog(onDismissRequest = { showBrowsersDialog = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(20.dp)
+            ) {
+                Text("Browsers", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(12.dp))
+                browsers.forEachIndexed { index, browser ->
+                    if (index > 0) {
+                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(browser.displayName, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text(browser.networkFilteringStatus, color = p.textSecondary, fontSize = 11.sp)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberRed, contentColor = Color.White)
+                        Text(
+                            text = if (browser.isInstalled) "Installed" else "Absent",
+                            color = if (browser.isInstalled) p.statusGreen else p.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                LiquidPressSurface(
+                    onClick = { showBrowsersDialog = false },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = p.accentBlue
                 ) {
-                    Text("Unlock")
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Text("Done", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingPinAction = null }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            },
-            containerColor = CyberCard
-        )
+            }
+        }
     }
 }
 
 @Composable
-private fun ProtectionSwitchRow(
+private fun GlassSwitchRow(
     title: String,
-    description: String,
-    isChecked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    icon: ImageVector
+    subtitle: String,
+    checked: Boolean,
+    enabled: Boolean = true,
+    onCheckedChange: (Boolean) -> Unit
 ) {
+    val p = SafeNetColors.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (isChecked) CyberGreen else TextMuted,
-            modifier = Modifier.size(24.dp)
-        )
-        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(description, color = TextSecondary, fontSize = 12.sp)
+            Text(title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(subtitle, color = p.textSecondary, fontSize = 12.sp)
         }
         Spacer(modifier = Modifier.width(8.dp))
         Switch(
-            checked = isChecked,
+            checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = CyberBackground,
-                checkedTrackColor = CyberGreen,
-                uncheckedThumbColor = TextMuted,
-                uncheckedTrackColor = CyberSurface
+                checkedThumbColor = Color.White,
+                checkedTrackColor = p.accentBlue,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = p.glassNestedSurface,
+                uncheckedBorderColor = p.divider
             )
         )
-    }
-}
-
-private fun getCategoryIcon(category: DomainCategory): ImageVector {
-    return when (category) {
-        DomainCategory.ADULT -> Icons.Default.NoAdultContent
-        DomainCategory.PORNOGRAPHY -> Icons.Default.VisibilityOff
-        DomainCategory.EXPLICIT_SEXUAL -> Icons.Default.Warning
-        DomainCategory.GAMBLING -> Icons.Default.Casino
-        DomainCategory.MALWARE -> Icons.Default.BugReport
-        DomainCategory.PHISHING -> Icons.Default.Phishing
-        DomainCategory.MALICIOUS_REDIRECTS -> Icons.Default.Directions
-        DomainCategory.CUSTOM_BLOCKED -> Icons.Default.Block
-        DomainCategory.CUSTOM_ALLOWED -> Icons.Default.CheckCircle
     }
 }

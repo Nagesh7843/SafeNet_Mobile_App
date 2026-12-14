@@ -84,6 +84,7 @@ class StrictLockManager(context: Context) {
         private const val KEY_UPSTREAM_PROVIDER = "upstream_dns_provider"
         private const val KEY_CUSTOM_UPSTREAM_IP = "custom_upstream_ip"
         private const val KEY_ENFORCE_SAFESEARCH = "enforce_safesearch"
+        private const val KEY_APPEARANCE_MODE = "appearance_mode"
     }
 
     init {
@@ -225,4 +226,8 @@ class StrictLockManager(context: Context) {
     var isSafeSearchEnforced: Boolean
         get() = prefs.getBoolean(KEY_ENFORCE_SAFESEARCH, true)
         set(value) = prefs.edit().putBoolean(KEY_ENFORCE_SAFESEARCH, value).apply()
+
+    var appearanceMode: String
+        get() = prefs.getString(KEY_APPEARANCE_MODE, "LIGHT") ?: "LIGHT"
+        set(value) = prefs.edit().putString(KEY_APPEARANCE_MODE, value).apply()
 }

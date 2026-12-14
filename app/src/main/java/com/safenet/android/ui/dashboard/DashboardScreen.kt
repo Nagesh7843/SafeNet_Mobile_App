@@ -1,25 +1,30 @@
 package com.safenet.android.ui.dashboard
 
-import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.WifiOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
@@ -27,19 +32,18 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
-import com.safenet.android.core.launcher.LauncherManager
 import com.safenet.android.core.lock.StrictLockPolicy
 import com.safenet.android.core.state.ProtectionState
 import com.safenet.android.core.state.ProtectionStateManager
-import com.safenet.android.core.vpn.AlwaysOnVpnHelper
+import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.engine.accessibility.AccessibilityHelper
+import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
 import kotlinx.coroutines.delay
-import java.text.SimpleDateFormat
-import java.util.*
 
 @Composable
 fun DashboardScreen(
@@ -50,15 +54,12 @@ fun DashboardScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val app = SafeNetApplication.instance
-    val dpcManager = app.dpcManager
     val lockManager = app.strictLockManager
+    val filterEngine = SafeNetVpnService.filterEngine
+    val p = SafeNetColors.current
 
-    // Collect reactive state directly from the centralized ProtectionStateManager
     val details by ProtectionStateManager.instance.details.collectAsState()
 
-    var isIconVisible by remember {
-        mutableStateOf(LauncherManager.isLauncherIconVisible(context))
-    }
     var isAccessibilityActive by remember {
         mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
     }
@@ -83,7 +84,6 @@ fun DashboardScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // High-Assurance Security Deactivation Challenge State
     var showDeactivateDialog by remember { mutableStateOf(false) }
     var passcodeInput by remember { mutableStateOf("") }
     var passcodeError by remember { mutableStateOf<String?>(null) }
@@ -92,134 +92,122 @@ fun DashboardScreen(
         app.databaseHelper.hasSecurityPasscode()
     }
 
-    val stateColor = when (details.state) {
-        ProtectionState.ACTIVE -> CyberGreen
-        ProtectionState.DEGRADED -> CyberAmber
-        ProtectionState.NETWORK_UNAVAILABLE -> CyberAmber
-        ProtectionState.NOT_CONFIGURED, ProtectionState.VPN_PERMISSION_REQUIRED -> CyberBlue
-        ProtectionState.ACTIVATING -> CyberBlue
-        ProtectionState.VPN_DISABLED, ProtectionState.RECOVERY_REQUIRED -> CyberRed
+    val targetStateColor = when (details.state) {
+        ProtectionState.ACTIVE -> p.statusGreen
+        ProtectionState.DEGRADED, ProtectionState.NETWORK_UNAVAILABLE -> p.statusAmber
+        ProtectionState.NOT_CONFIGURED, ProtectionState.VPN_PERMISSION_REQUIRED, ProtectionState.ACTIVATING -> p.accentBlue
+        ProtectionState.VPN_DISABLED, ProtectionState.RECOVERY_REQUIRED -> p.statusRed
+    }
+    val stateColor by animateColorAsState(
+        targetValue = targetStateColor,
+        animationSpec = tween(300),
+        label = "shieldColor"
+    )
+    val stateSoftBg = when (details.state) {
+        ProtectionState.ACTIVE -> p.statusGreenSoft
+        ProtectionState.DEGRADED, ProtectionState.NETWORK_UNAVAILABLE -> p.statusAmberSoft
+        ProtectionState.NOT_CONFIGURED, ProtectionState.VPN_PERMISSION_REQUIRED, ProtectionState.ACTIVATING -> p.accentBlueSoft
+        ProtectionState.VPN_DISABLED, ProtectionState.RECOVERY_REQUIRED -> p.statusRedSoft
     }
 
-    val stateGlow = when (details.state) {
-        ProtectionState.ACTIVE -> CyberGreenGlow
-        ProtectionState.DEGRADED, ProtectionState.NETWORK_UNAVAILABLE -> CyberAmberGlow
-        ProtectionState.NOT_CONFIGURED, ProtectionState.VPN_PERMISSION_REQUIRED -> CyberBlueGlow
-        ProtectionState.ACTIVATING -> CyberBlueGlow
-        ProtectionState.VPN_DISABLED, ProtectionState.RECOVERY_REQUIRED -> CyberRedGlow
-    }
+    // Gentle shield halo pulse only while active
+    val infiniteTransition = rememberInfiniteTransition(label = "shieldHalo")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = if (details.state == ProtectionState.ACTIVE) 1.09f else 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulseScale"
+    )
 
-    val timeFormatter = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
+    val isNsfwActive = details.isVpnInterfaceUp && (
+        filterEngine.isCategoryEnabled(DomainCategory.ADULT) ||
+            filterEngine.isCategoryEnabled(DomainCategory.PORNOGRAPHY) ||
+            lockManager.isKeywordBlockingEnabled
+        )
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberBackground)
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Master Shield Card
+        // Hero Protection Glass Card
         item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(16.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(16.dp)
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(28.dp),
+                contentPadding = PaddingValues(24.dp)
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(stateGlow),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = when (details.state) {
-                                ProtectionState.ACTIVE -> Icons.Default.Shield
-                                ProtectionState.DEGRADED -> Icons.Default.Warning
-                                ProtectionState.NETWORK_UNAVAILABLE -> Icons.Default.SignalCellularConnectedNoInternet0Bar
-                                else -> Icons.Default.ShieldMoon
-                            },
-                            contentDescription = "Shield Status",
-                            tint = stateColor,
-                            modifier = Modifier.size(40.dp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .size(92.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                }
+                                .clip(CircleShape)
+                                .background(stateSoftBg)
                         )
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(stateSoftBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = when (details.state) {
+                                    ProtectionState.ACTIVE -> Icons.Outlined.Shield
+                                    ProtectionState.DEGRADED -> Icons.Outlined.WarningAmber
+                                    ProtectionState.NETWORK_UNAVAILABLE -> Icons.Outlined.WifiOff
+                                    else -> Icons.Outlined.Lock
+                                },
+                                contentDescription = details.state.displayName,
+                                tint = stateColor,
+                                modifier = Modifier.size(34.dp)
+                            )
+                        }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     Text(
                         text = details.state.displayName,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = stateColor
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary,
+                        letterSpacing = (-0.4).sp
                     )
+
+                    Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
                         text = when (details.state) {
-                            ProtectionState.ACTIVE -> "Local TUN interface active with sub-millisecond DNS inspection"
-                            ProtectionState.DEGRADED -> "Protection degraded: ${details.missingRequirementMessage ?: "Inspection warnings detected"}"
-                            ProtectionState.NETWORK_UNAVAILABLE -> "Waiting for physical Wi-Fi or cellular network interface"
-                            ProtectionState.VPN_DISABLED -> "Network traffic is currently unfiltered"
-                            ProtectionState.RECOVERY_REQUIRED -> "Protection stopped: manual authorization or restart needed"
-                            ProtectionState.ACTIVATING -> "Establishing secure local TUN interface..."
-                            else -> "Configuration or VPN permissions required"
+                            ProtectionState.ACTIVE -> "VPN tunnel & DNS filtering active"
+                            ProtectionState.DEGRADED -> details.missingRequirementMessage ?: "Degraded state"
+                            ProtectionState.NETWORK_UNAVAILABLE -> "Waiting for network"
+                            ProtectionState.VPN_DISABLED -> "Traffic unfiltered"
+                            ProtectionState.RECOVERY_REQUIRED -> "Authorization required"
+                            ProtectionState.ACTIVATING -> "Starting secure tunnel"
+                            else -> "Setup required"
                         },
                         fontSize = 13.sp,
-                        color = TextSecondary,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
+                        color = p.textSecondary
                     )
 
+                    Spacer(modifier = Modifier.height(20.dp))
+
                     if (details.isVpnInterfaceUp) {
-                        // High-Assurance Security Guard: Once active, deactivation is strictly protected
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = CyberGreen.copy(alpha = 0.12f)
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .border(1.dp, CyberGreenGlow, RoundedCornerShape(12.dp)),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 14.dp, horizontal = 16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = "Protection Locked Active",
-                                    tint = CyberGreen,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column {
-                                    Text(
-                                        text = "Protection Locked & Active",
-                                        fontWeight = FontWeight.Bold,
-                                        color = CyberGreen,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        text = if (hasPasscode) "Deactivation protected by Security Passcode" else "10-minute cooling-off timer required to turn off",
-                                        color = TextSecondary,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        OutlinedButton(
+                        LiquidPressSurface(
                             onClick = {
                                 passcodeError = null
                                 passcodeInput = ""
@@ -227,87 +215,78 @@ fun DashboardScreen(
                                 isHardLockout = lockManager.isHardLockoutActive()
                                 showDeactivateDialog = true
                             },
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = CyberRed
-                            ),
-                            border = BorderStroke(1.dp, CyberRed.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = p.statusRedSoft,
+                            borderColor = p.statusRed.copy(alpha = 0.25f)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.LockOpen,
-                                contentDescription = null,
-                                tint = CyberRed,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (hasPasscode) "Deactivate Protection (Passcode Required)" else "Deactivate Protection (10-Min Cooldown)",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 12.sp,
-                                color = CyberRed
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (hasPasscode) "Deactivate (PIN)" else "Deactivate",
+                                    color = p.statusRed,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
                         }
                     } else {
-                        Button(
+                        LiquidPressSurface(
                             onClick = onToggleVpn,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberGreen,
-                                contentColor = Color.Black
-                            ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            containerColor = p.accentBlue
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Activate SafeNet Protection",
-                                fontWeight = FontWeight.Bold
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Activate Protection",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        // Accessibility Guard Onboarding Card (if not yet enabled)
+        // Accessibility Setup Banner (only when inactive)
         if (!isAccessibilityActive) {
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, CyberAmberGlow, RoundedCornerShape(14.dp)),
-                    colors = CardDefaults.cardColors(containerColor = CyberCard),
-                    shape = RoundedCornerShape(14.dp)
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(16.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Security,
-                                contentDescription = null,
-                                tint = CyberAmber,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Enable Browser NSFW & Anti-Uninstall Guard",
-                                color = CyberAmber,
-                                fontWeight = FontWeight.Bold,
+                                text = "Accessibility Guard Off",
+                                color = p.statusAmber,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 14.sp
                             )
+                            Text(
+                                text = "Enable for keyword & uninstall guard",
+                                color = p.textSecondary,
+                                fontSize = 12.sp
+                            )
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "Activate SafeNet Accessibility Service to block NSFW search keywords inside browsers, block Shorts/Reels, and prevent unauthorized uninstall or Force Stop.",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Button(
+                        Spacer(modifier = Modifier.width(12.dp))
+                        LiquidPressSurface(
                             onClick = {
                                 try {
                                     context.startActivity(AccessibilityHelper.createOpenAccessibilitySettingsIntent())
@@ -315,534 +294,317 @@ fun DashboardScreen(
                                     Toast.makeText(context, "Open Settings -> Accessibility -> SafeNet", Toast.LENGTH_LONG).show()
                                 }
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = CyberAmber,
-                                contentColor = Color.Black
-                            ),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Enable Accessibility Guard", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Clean Streak & Habit Tracker Card
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.LocalFireDepartment,
-                                contentDescription = null,
-                                tint = CyberGreen,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Clean Streak & Habit Guard",
-                                color = TextPrimary,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (isHardLockout) CyberAmberGlow else CyberGreenGlow,
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.accentBlue
                         ) {
                             Text(
-                                text = if (isHardLockout) "Storm Lock Active" else "Guarded",
-                                color = if (isHardLockout) CyberAmber else CyberGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                text = "Enable",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
                             )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${cleanDays}d ${cleanHours}h", color = CyberGreen, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("Current Streak", color = TextSecondary, fontSize = 11.sp)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("${longestStreakDays}d", color = CyberBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("Best Streak", color = TextSecondary, fontSize = 11.sp)
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(guardBlocksCount.toString(), color = CyberRed, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("Keyword/Tamper Blocks", color = TextSecondary, fontSize = 11.sp)
                         }
                     }
                 }
             }
         }
 
-        // Interruption / Degradation Warning Alert (if applicable)
-        if (details.lastInterruptionReason != null && details.state != ProtectionState.ACTIVE) {
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, CyberAmberGlow, RoundedCornerShape(12.dp)),
-                    colors = CardDefaults.cardColors(containerColor = CyberCard)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            tint = CyberAmber,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Last Interruption", color = CyberAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                            Text(
-                                text = details.lastInterruptionReason ?: "Unknown cause",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
-                            if (details.lastInterruptionTimestamp > 0) {
-                                Text(
-                                    text = "Interrupted at ${timeFormatter.format(Date(details.lastInterruptionTimestamp))}",
-                                    color = TextMuted,
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // Live Metric Counters
+        // Protection Layers Grid (2x2)
         item {
+            LiquidSectionHeader("PROTECTION")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                MetricCard(
-                    title = "Blocked Requests",
-                    value = details.totalQueriesBlocked.toString(),
-                    icon = Icons.Default.Block,
-                    accentColor = CyberRed,
+                LayerStatusTile(
+                    title = "VPN",
+                    status = if (details.isVpnInterfaceUp) "Active" else "Off",
+                    isActive = details.isVpnInterfaceUp,
                     modifier = Modifier.weight(1f)
                 )
-                MetricCard(
-                    title = "Rules in Trie",
-                    value = details.ruleCount.toString(),
-                    icon = Icons.Default.ListAlt,
-                    accentColor = CyberBlue,
+                LayerStatusTile(
+                    title = "DNS",
+                    status = if (details.isDnsEngineOperational) details.activeUpstreamResolver else "Off",
+                    isActive = details.isDnsEngineOperational,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LayerStatusTile(
+                    title = "NSFW Guard",
+                    status = if (isNsfwActive) "Active" else "Off",
+                    isActive = isNsfwActive,
+                    modifier = Modifier.weight(1f)
+                )
+                LayerStatusTile(
+                    title = "Accessibility",
+                    status = if (isAccessibilityActive) "Active" else "Off",
+                    isActive = isAccessibilityActive,
                     modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        // Multi-Layer System Verification Checklist
+        // Clean Streak Glass Card
         item {
-            Text(
-                text = "SYSTEM PROTECTION HEALTH",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    HealthStatusRow(
-                        title = "VPN Protection Tunnel",
-                        subtitle = if (details.isVpnInterfaceUp) "TUN bound (10.254.1.2 / fd00::2)" else "Tunnel offline",
-                        isActive = details.isVpnInterfaceUp,
-                        icon = Icons.Default.VpnKey
+            LiquidSectionHeader("CLEAN STREAK")
+            LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${cleanDays}d ${cleanHours}h",
+                        color = p.textPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold
                     )
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
-
-                    HealthStatusRow(
-                        title = "DNS Filtering Engine",
-                        subtitle = if (details.isDnsEngineOperational) "Zero-latency radix trie active" else "Inspection inactive",
-                        isActive = details.isDnsEngineOperational,
-                        icon = Icons.Default.Dns
-                    )
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
-
-                    HealthStatusRow(
-                        title = "Upstream Security DNS",
-                        subtitle = "Target: ${details.activeUpstreamResolver}",
-                        isActive = details.isNetworkConnected && details.isVpnInterfaceUp,
-                        icon = Icons.Default.Language
-                    )
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
-
-                    HealthStatusRow(
-                        title = "NSFW Keyword & Anti-Uninstall Guard",
-                        subtitle = if (isAccessibilityActive) "Accessibility Shield active across browsers & Settings" else "Disabled (Tap Enable above for keyword & uninstall guard)",
-                        isActive = isAccessibilityActive,
-                        icon = Icons.Default.AdminPanelSettings
-                    )
-                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
-
-                    HealthStatusRow(
-                        title = "Launcher Icon Independence",
-                        subtitle = if (isIconVisible) "Launcher icon visible in drawer" else "Launcher icon hidden (Protection unaffected)",
-                        isActive = true,
-                        icon = if (isIconVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff
-                    )
+                    if (isHardLockout) {
+                        Text(
+                            text = "Strict Lock",
+                            color = p.accentBlue,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = p.divider)
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CompactStat("Best streak", "${longestStreakDays}d", p.accentBlue)
+                    CompactStat("Guard blocks", guardBlocksCount.toString(), p.statusRed)
+                    CompactStat("Network", details.networkInterfaceType, p.textPrimary)
                 }
             }
         }
 
-        // Launcher Icon Quick Action
+        // Minimal Statistics Card
         item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                shape = RoundedCornerShape(14.dp)
-            ) {
+            LiquidSectionHeader("STATISTICS")
+            LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (isIconVisible) "Hide App Launcher Icon" else "Restore Launcher Icon",
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        )
-                        Text(
-                            text = if (isIconVisible) "Hiding removes the icon from drawer while DNS filtering continues without interruption." else "Restores the icon back to your app drawer.",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Button(
-                        onClick = {
-                            val newVisibility = !isIconVisible
-                            val success = LauncherManager.setLauncherIconVisible(context, newVisibility)
-                            if (success) {
-                                isIconVisible = newVisibility
-                                Toast.makeText(
-                                    context,
-                                    if (newVisibility) "Launcher icon restored" else "Launcher icon hidden. Protection continues! Reopen via notification or safenet://open",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isIconVisible) CyberAmber else CyberGreen,
-                            contentColor = Color.Black
-                        ),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Text(if (isIconVisible) "Hide Icon" else "Show Icon", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        }
-
-        // Network Diagnostics
-        item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column {
-                        Text("Active Physical Interface", color = TextSecondary, fontSize = 12.sp)
-                        Text(details.networkInterfaceType, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text("Total Queries Processed", color = TextSecondary, fontSize = 12.sp)
-                        Text(details.totalQueriesProcessed.toString(), color = CyberGreen, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    }
+                    CompactStat("Blocked", details.totalQueriesBlocked.toString(), p.statusRed)
+                    CompactStat("Rules", details.ruleCount.toString(), p.textPrimary)
+                    CompactStat("Queries", details.totalQueriesProcessed.toString(), p.accentBlue)
                 }
             }
         }
     }
 
-    // High-Assurance Security Deactivation Dialog
+    // Liquid Glass Deactivation Dialog
     if (showDeactivateDialog) {
-        if (hasPasscode) {
-            AlertDialog(
-                onDismissRequest = { showDeactivateDialog = false },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Lock, contentDescription = null, tint = CyberRed, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Security Passcode Required", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = "Enter your Security Passcode to deactivate SafeNet protection. This ensures adult content filtering cannot be casually turned off.",
-                            color = TextSecondary,
-                            fontSize = 12.sp
-                        )
-                        Spacer(modifier = Modifier.height(12.dp))
-                        OutlinedTextField(
-                            value = passcodeInput,
-                            onValueChange = {
-                                passcodeInput = it
-                                passcodeError = null
-                            },
-                            label = { Text("Security Passcode") },
-                            placeholder = { Text("Enter PIN...") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyberGreen,
-                                unfocusedBorderColor = CyberCardBorder
-                            )
-                        )
-                        if (passcodeError != null) {
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(text = passcodeError!!, color = CyberRed, fontSize = 11.sp)
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            val storedHash = app.databaseHelper.getSecurityPasscodeHash()
-                            if (storedHash != null && app.keyStoreHelper.verifyPasscode(passcodeInput, storedHash)) {
-                                showDeactivateDialog = false
-                                onAuthorizedDeactivate()
-                            } else {
-                                passcodeError = "Incorrect passcode. Protection remains locked."
-                            }
+        Dialog(onDismissRequest = { showDeactivateDialog = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                if (hasPasscode) {
+                    Text(
+                        text = "Enter Security PIN",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = passcodeInput,
+                        onValueChange = {
+                            passcodeInput = it
+                            passcodeError = null
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberRed, contentColor = Color.White)
+                        label = { Text("PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.accentBlue,
+                            unfocusedBorderColor = p.divider
+                        )
+                    )
+                    if (passcodeError != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(passcodeError!!, color = p.statusRed, fontSize = 12.sp)
+                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("Deactivate")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeactivateDialog = false }) {
-                        Text("Cancel", color = TextSecondary)
-                    }
-                },
-                containerColor = CyberCard,
-                shape = RoundedCornerShape(14.dp)
-            )
-        } else {
-            // Deliberate 10-minute (600s) cooling-off countdown challenge
-            LaunchedEffect(showDeactivateDialog, countdownSeconds) {
-                if (showDeactivateDialog && countdownSeconds > 0) {
-                    delay(1000)
-                    countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
-                }
-            }
-
-            AlertDialog(
-                onDismissRequest = { showDeactivateDialog = false },
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(22.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = if (isHardLockout) "Strict Lock / Risk Hours Active" else "10-Minute Deactivation Cooldown",
-                            color = TextPrimary,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        )
-                    }
-                },
-                text = {
-                    Column {
-                        Text(
-                            text = if (isHardLockout) {
-                                "Deactivation is currently LOCKED by Strict Lock Mode or Scheduled Risk Hours (${lockManager.riskStartHour}:00 - ${lockManager.riskEndHour}:00). Set a Security PIN or wait until Risk Hours end."
-                            } else {
-                                "WARNING: Deactivating SafeNet exposes this device to adult websites, explicit content, and malicious domains. Wait for the 10-minute cooling-off timer to finish before disabling."
-                            },
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            lineHeight = 16.sp
-                        )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        LiquidPressSurface(
+                            onClick = { showDeactivateDialog = false },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.glassNestedSurface
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                Text(
-                                    text = if (countdownSeconds > 0) {
-                                        "• Time remaining: ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)} (10-minute cooling-off lock)"
-                                    } else {
-                                        "• 10-minute cooling-off period complete. You may confirm now."
-                                    },
-                                    color = if (countdownSeconds > 0) CyberAmber else CyberGreen,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = "• Tip: Set a Security Passcode in Settings to permanently lock deactivation behind a PIN.",
-                                    color = TextMuted,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(top = 4.dp)
-                                )
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Cancel", color = p.textSecondary, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                            }
+                        }
+                        LiquidPressSurface(
+                            onClick = {
+                                val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                                if (storedHash != null && app.keyStoreHelper.verifyPasscode(passcodeInput, storedHash)) {
+                                    showDeactivateDialog = false
+                                    onAuthorizedDeactivate()
+                                } else {
+                                    passcodeError = "Incorrect PIN"
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.statusRed
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Deactivate", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            if (!isHardLockout && countdownSeconds == 0) {
+                } else {
+                    LaunchedEffect(showDeactivateDialog, countdownSeconds) {
+                        if (showDeactivateDialog && countdownSeconds > 0) {
+                            delay(1000)
+                            countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
+                        }
+                    }
+
+                    Text(
+                        text = if (isHardLockout) "Deactivation Locked" else "Deactivate Protection",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = p.textPrimary
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = if (isHardLockout) {
+                            "Locked by Strict Lock or Risk Hours (${lockManager.riskStartHour}:00 - ${lockManager.riskEndHour}:00)."
+                        } else if (countdownSeconds > 0) {
+                            "Wait ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)} before turning off protection."
+                        } else {
+                            "Cooldown complete. Confirm to turn off protection."
+                        },
+                        color = p.textSecondary,
+                        fontSize = 13.sp
+                    )
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        LiquidPressSurface(
+                            onClick = {
                                 lockManager.clearDeactivationCooldown()
                                 showDeactivateDialog = false
-                                onAuthorizedDeactivate()
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.accentBlue
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("Keep Active", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             }
-                        },
-                        enabled = !isHardLockout && countdownSeconds == 0,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = CyberRed,
-                            contentColor = Color.White,
-                            disabledContainerColor = CyberSurface,
-                            disabledContentColor = TextMuted
-                        )
-                    ) {
-                        Text(
-                            when {
-                                isHardLockout -> "Locked (Storm Mode)"
-                                countdownSeconds > 0 -> "Wait ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)}"
-                                else -> "Confirm Deactivation"
+                        }
+                        LiquidPressSurface(
+                            onClick = {
+                                if (!isHardLockout && countdownSeconds == 0) {
+                                    lockManager.clearDeactivationCooldown()
+                                    showDeactivateDialog = false
+                                    onAuthorizedDeactivate()
+                                }
+                            },
+                            enabled = !isHardLockout && countdownSeconds == 0,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = if (!isHardLockout && countdownSeconds == 0) p.statusRed else p.glassNestedSurface
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = when {
+                                        isHardLockout -> "Locked"
+                                        countdownSeconds > 0 -> StrictLockPolicy.formatCountdownMmSs(countdownSeconds)
+                                        else -> "Deactivate"
+                                    },
+                                    color = if (!isHardLockout && countdownSeconds == 0) Color.White else p.textMuted,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
                             }
-                        )
+                        }
                     }
-                },
-                dismissButton = {
-                    TextButton(onClick = {
-                        lockManager.clearDeactivationCooldown()
-                        showDeactivateDialog = false
-                    }) {
-                        Text("Keep Protected", color = CyberGreen, fontWeight = FontWeight.Bold)
-                    }
-                },
-                containerColor = CyberCard,
-                shape = RoundedCornerShape(14.dp)
-            )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun MetricCard(
+private fun LayerStatusTile(
     title: String,
-    value: String,
-    icon: ImageVector,
-    accentColor: Color,
+    status: String,
+    isActive: Boolean,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-        colors = CardDefaults.cardColors(containerColor = CyberCard),
-        shape = RoundedCornerShape(14.dp)
+    val p = SafeNetColors.current
+    LiquidGlassCard(
+        modifier = modifier,
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(14.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(title, color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(value, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, color = p.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(if (isActive) p.statusGreen else p.statusRed)
+            )
         }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = status,
+            color = p.textPrimary,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
     }
 }
 
 @Composable
-private fun HealthStatusRow(
-    title: String,
-    subtitle: String,
-    isActive: Boolean,
-    icon: ImageVector
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(if (isActive) CyberGreenGlow else CyberRedGlow),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (isActive) CyberGreen else CyberRed,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-            Text(subtitle, color = TextSecondary, fontSize = 12.sp)
-        }
-
-        Box(
-            modifier = Modifier
-                .size(10.dp)
-                .clip(CircleShape)
-                .background(if (isActive) CyberGreen else CyberRed)
-        )
+private fun CompactStat(label: String, value: String, color: Color) {
+    val p = SafeNetColors.current
+    Column {
+        Text(value, color = color, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = p.textSecondary, fontSize = 11.sp)
     }
 }

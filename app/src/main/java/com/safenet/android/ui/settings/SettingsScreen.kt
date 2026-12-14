@@ -1,15 +1,11 @@
 package com.safenet.android.ui.settings
 
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +21,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
@@ -39,6 +36,8 @@ import com.safenet.android.ui.theme.*
 
 @Composable
 fun SettingsScreen(
+    appearanceMode: AppearanceMode = AppearanceMode.LIGHT,
+    onAppearanceChanged: (AppearanceMode) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -48,8 +47,9 @@ fun SettingsScreen(
     val dpcManager = app.dpcManager
     val lockManager = app.strictLockManager
     val resolver = SafeNetVpnService.dnsResolver
+    val p = SafeNetColors.current
 
-    var isDeviceOwner by remember { mutableStateOf(dpcManager.isDeviceOwner()) }
+    val isDeviceOwner = remember { dpcManager.isDeviceOwner() }
     var selectedProvider by remember {
         val saved = try {
             DnsResolver.UpstreamProvider.valueOf(lockManager.upstreamProviderName)
@@ -76,10 +76,6 @@ fun SettingsScreen(
     var restoreInputText by remember { mutableStateOf("") }
     var restoreError by remember { mutableStateOf<String?>(null) }
 
-    var showUnenrollDialog by remember { mutableStateOf(false) }
-    var unenrollPasscode by remember { mutableStateOf("") }
-    var unenrollError by remember { mutableStateOf<String?>(null) }
-
     val adbCommand = "adb shell dpm set-device-owner ${context.packageName}/com.safenet.android.dpc.receiver.SafeNetDeviceAdminReceiver"
     var isAccessibilityActive by remember {
         mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
@@ -101,831 +97,640 @@ fun SettingsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberBackground)
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. Accessibility NSFW & Anti-Uninstall Guard Setup
+        // Appearance Selector (Light / Dark / System)
         item {
-            Text(
-                text = "NSFW KEYWORD & ANTI-UNINSTALL GUARD",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Accessibility Shield", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (isAccessibilityActive) CyberGreenGlow else CyberAmberGlow,
-                                    RoundedCornerShape(6.dp)
+            LiquidSectionHeader("APPEARANCE")
+            LiquidGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppearanceMode.values().forEach { mode ->
+                        val selected = appearanceMode == mode
+                        LiquidPressSurface(
+                            onClick = { onAppearanceChanged(mode) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = if (selected) p.accentBlueSoft else p.glassNestedSurface,
+                            borderColor = if (selected) p.accentBlue else null
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) p.accentBlue else p.textSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                                 )
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = if (isAccessibilityActive) "Active" else "Setup Required",
-                                color = if (isAccessibilityActive) CyberGreen else CyberAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Enables browser URL/keyword blocking, Shorts/Reels filtering, and prevents unauthorized uninstall, Clear Data, or Force Stop in Android Settings.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                try {
-                                    context.startActivity(AccessibilityHelper.createOpenAccessibilitySettingsIntent())
-                                } catch (_: Exception) {
-                                    Toast.makeText(context, "Open Settings -> Accessibility -> SafeNet", Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(if (isAccessibilityActive) "Manage Service" else "Enable Service", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = {
-                                if (lockManager.isHardLockoutActive()) {
-                                    Toast.makeText(context, "Locked during Strict Lock / Risk Hours!", Toast.LENGTH_LONG).show()
-                                } else if (hasSecurityPasscode) {
-                                    tempUnlockPin = ""
-                                    tempUnlockError = null
-                                    showTempUnlockDialog = true
-                                } else {
-                                    val remaining = lockManager.startOrGetDeactivationCooldownSeconds()
-                                    if (remaining == 0) {
-                                        lockManager.clearDeactivationCooldown()
-                                        lockManager.grantTemporarySettingsUnlock(60_000L)
-                                        Toast.makeText(context, "Settings unlocked for 60 seconds.", Toast.LENGTH_LONG).show()
-                                    } else {
-                                        Toast.makeText(
-                                            context,
-                                            "10-min cooldown active (${StrictLockPolicy.formatCountdownMmSs(remaining)} left), or set a Security PIN.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("60s Admin Unlock", color = CyberAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // 1. Always-On VPN Onboarding & Platform Lockdown
+        // Accessibility Guard
         item {
-            Text(
-                text = "ALWAYS-ON VPN & LOCKDOWN PROTECTION",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+            LiquidSectionHeader("ACCESSIBILITY GUARD")
+            LiquidGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Keyword & Uninstall Guard", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
                     Text(
-                        text = "Android System Always-On Setup",
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        text = if (isAccessibilityActive) "Active" else "Off",
+                        color = if (isAccessibilityActive) p.statusGreen else p.statusAmber,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Standard Android security permits users to configure SafeNet as the permanent Always-on VPN with kernel-level lockdown in System Settings.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("1. Tap 'Open Android VPN Settings' below.", color = TextPrimary, fontSize = 12.sp)
-                            Text("2. Tap the Gear / Settings icon next to SafeNet.", color = TextPrimary, fontSize = 12.sp)
-                            Text("3. Enable 'Always-on VPN'.", color = CyberGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            Text("4. Enable 'Block connections without VPN' (Lockdown).", color = CyberGreen, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Button(
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
                         onClick = {
                             try {
-                                context.startActivity(AlwaysOnVpnHelper.createOpenVpnSettingsIntent())
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Cannot open VPN settings directly. Please go to Android Settings -> Network -> VPN", Toast.LENGTH_LONG).show()
+                                context.startActivity(AccessibilityHelper.createOpenAccessibilitySettingsIntent())
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Open Settings -> Accessibility -> SafeNet", Toast.LENGTH_LONG).show()
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.accentBlue
                     ) {
-                        Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Open Android VPN Settings", fontWeight = FontWeight.Bold)
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text(if (isAccessibilityActive) "Settings" else "Enable", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        }
                     }
 
-                    Text(
-                        text = "Security Notice: Normal Android APK enrollment cannot prevent force-stop or uninstall. Enabling Always-On Lockdown ensures the Android kernel drops all internet traffic if SafeNet is stopped.",
-                        color = TextMuted,
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-        }
-
-        // 2. Launcher Icon Independence
-        item {
-            Text(
-                text = "LAUNCHER ICON INDEPENDENCE",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Hide App Launcher Icon", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(
-                                text = "Hides SafeNet from your app drawer. VPN service and active DNS filtering continue uninterrupted.",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Switch(
-                            checked = !isIconVisible,
-                            onCheckedChange = { hide ->
-                                val success = LauncherManager.setLauncherIconVisible(context, !hide)
-                                if (success) {
-                                    isIconVisible = !hide
+                    LiquidPressSurface(
+                        onClick = {
+                            if (lockManager.isHardLockoutActive()) {
+                                Toast.makeText(context, "Locked during Strict Lock / Risk Hours", Toast.LENGTH_LONG).show()
+                            } else if (hasSecurityPasscode) {
+                                tempUnlockPin = ""
+                                tempUnlockError = null
+                                showTempUnlockDialog = true
+                            } else {
+                                val remaining = lockManager.startOrGetDeactivationCooldownSeconds()
+                                if (remaining == 0) {
+                                    lockManager.clearDeactivationCooldown()
+                                    lockManager.grantTemporarySettingsUnlock(60_000L)
+                                    Toast.makeText(context, "Unlocked for 60s", Toast.LENGTH_LONG).show()
+                                } else {
                                     Toast.makeText(
                                         context,
-                                        if (hide) "Icon hidden. Reopen via notification or safenet://open" else "Icon restored to launcher",
+                                        "Wait ${StrictLockPolicy.formatCountdownMmSs(remaining)} or set a PIN",
                                         Toast.LENGTH_LONG
                                     ).show()
                                 }
-                            },
-                            colors = SwitchDefaults.colors(checkedThumbColor = CyberAmber, checkedTrackColor = CyberAmberGlow)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text("How to reopen SafeNet when hidden:", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text("• Tap the persistent SafeNet VPN notification in the status bar.", color = TextSecondary, fontSize = 11.sp)
-                            Text("• Open Chrome or any browser and navigate to safenet://open", color = TextSecondary, fontSize = 11.sp)
-                            Text("• Terminal: adb shell am start -a android.intent.action.VIEW -d \"safenet://open\"", color = TextSecondary, fontSize = 11.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 3. Security Passcode & Deactivation Lock
-        item {
-            Text(
-                text = "SECURITY PASSCODE & DEACTIVATION LOCK",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Deactivation Lock PIN", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                            Text(
-                                text = if (hasSecurityPasscode) "SafeNet protection requires this PIN to be deactivated or unconfigured." else "No PIN set. Deliberate 5s countdown challenge protects deactivation.",
-                                color = TextSecondary,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (hasSecurityPasscode) CyberGreenGlow else CyberAmberGlow,
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                text = if (hasSecurityPasscode) "PIN Active" else "No PIN",
-                                color = if (hasSecurityPasscode) CyberGreen else CyberAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                currentPasscodeInput = ""
-                                newPasscodeInput = ""
-                                confirmPasscodeInput = ""
-                                passcodeDialogError = null
-                                showSetPasscodeDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Lock, contentDescription = null, tint = CyberGreen, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (hasSecurityPasscode) "Change PIN" else "Set Security PIN", color = TextPrimary, fontSize = 12.sp)
-                        }
-
-                        if (hasSecurityPasscode) {
-                            Button(
-                                onClick = {
-                                    currentPasscodeInput = ""
-                                    passcodeDialogError = null
-                                    newPasscodeInput = "REMOVE"
-                                    showSetPasscodeDialog = true
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.LockOpen, contentDescription = null, tint = CyberRed, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("Remove PIN", color = CyberRed, fontSize = 12.sp)
                             }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Cryptographically Authenticated Configuration Backup & Recovery
-        item {
-            Text(
-                text = "CONFIGURATION BACKUP & DISASTER RECOVERY",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "Zero-Backend Local Recovery",
-                        color = TextPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                    Text(
-                        text = "Export and restore your categories, custom block rules, and allowlists using SHA-256 HMAC authenticated signatures without storing sensitive data in plaintext.",
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                val exportRes = ConfigRecoveryManager.exportConfiguration(context)
-                                val json = exportRes.jsonString
-                                if (exportRes.success && json != null) {
-                                    clipboardManager.setText(AnnotatedString(json))
-                                    Toast.makeText(context, "Authenticated configuration copied to clipboard!", Toast.LENGTH_LONG).show()
-                                } else {
-                                    Toast.makeText(context, "Export error: ${exportRes.error}", Toast.LENGTH_LONG).show()
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.FileUpload, contentDescription = null, tint = CyberBlue, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export Backup", color = TextPrimary, fontSize = 12.sp)
-                        }
-
-                        Button(
-                            onClick = {
-                                restoreError = null
-                                restoreInputText = ""
-                                showRestoreDialog = true
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.FileDownload, contentDescription = null, tint = CyberGreen, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Restore Backup", color = TextPrimary, fontSize = 12.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 4. Upstream DNS Resolver Section
-        item {
-            Text(
-                text = "UPSTREAM RESOLVER",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    DnsResolver.UpstreamProvider.values().forEachIndexed { index, provider ->
-                        if (index > 0) {
-                            Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedProvider = provider
-                                    lockManager.upstreamProviderName = provider.name
-                                    SafeNetVpnService.dnsResolver?.currentProvider = provider
-                                },
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedProvider == provider,
-                                onClick = {
-                                    selectedProvider = provider
-                                    lockManager.upstreamProviderName = provider.name
-                                    SafeNetVpnService.dnsResolver?.currentProvider = provider
-                                },
-                                colors = RadioButtonDefaults.colors(
-                                    selectedColor = CyberGreen,
-                                    unselectedColor = TextMuted
-                                )
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Column {
-                                Text(provider.displayName, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(provider.description, color = TextSecondary, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Device Owner Provisioning Guide Card (Optional Managed Device Mode)
-        item {
-            Text(
-                text = "MANAGED DEVICE OWNER MODE (OPTIONAL)",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextMuted,
-                letterSpacing = 1.sp,
-                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
-            )
-
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Management Mode", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Box(
-                            modifier = Modifier
-                                .background(
-                                    if (isDeviceOwner) CyberGreenGlow else CyberAmberGlow,
-                                    RoundedCornerShape(6.dp)
-                                )
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = if (isDeviceOwner) "Device Owner Active" else "Standard APK Mode",
-                                color = if (isDeviceOwner) CyberGreen else CyberAmber,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Text(
-                        text = "For corporate or supervised devices requiring uninstall prevention and Chrome Incognito lockdown, provision via ADB before account enrollment:",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = CyberBackground),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(
-                                text = adbCommand,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = CyberGreen
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Button(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(adbCommand))
-                                    Toast.makeText(context, "ADB command copied to clipboard", Toast.LENGTH_SHORT).show()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.align(Alignment.End)
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, tint = CyberBlue, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Copy Command", color = TextPrimary, fontSize = 11.sp)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // Restore Configuration Dialog
-    if (showRestoreDialog) {
-        AlertDialog(
-            onDismissRequest = { showRestoreDialog = false },
-            title = { Text("Restore Configuration Backup", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text(
-                        "Paste the exported SafeNet JSON backup below. Integrity signature will be validated automatically.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = restoreInputText,
-                        onValueChange = { restoreInputText = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp),
-                        placeholder = { Text("Paste JSON backup here...", color = TextMuted) },
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyberGreen,
-                            unfocusedBorderColor = CyberCardBorder
-                        )
-                    )
-                    if (restoreError != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(restoreError!!, color = CyberRed, fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val result = ConfigRecoveryManager.importConfiguration(context, restoreInputText)
-                        if (result.success) {
-                            showRestoreDialog = false
-                            Toast.makeText(
-                                context,
-                                "Restored successfully: ${result.restoredRulesCount} custom rules, ${result.restoredAllowlistCount} allowlisted domains.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            restoreError = result.error
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black)
-                ) {
-                    Text("Validate & Restore", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRestoreDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            },
-            containerColor = CyberCard
-        )
-    }
-
-    // Set / Change / Remove Passcode Dialog
-    if (showSetPasscodeDialog) {
-        val isRemoving = newPasscodeInput == "REMOVE"
-        AlertDialog(
-            onDismissRequest = { showSetPasscodeDialog = false },
-            title = {
-                Text(
-                    text = when {
-                        isRemoving -> "Remove Security Passcode"
-                        hasSecurityPasscode -> "Change Security Passcode"
-                        else -> "Set Security Passcode"
-                    },
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column {
-                    Text(
-                        text = if (isRemoving) {
-                            "Enter your current Security Passcode to remove the PIN lock."
-                        } else {
-                            "Set a 4-to-6 digit PIN. Once set, protection cannot be deactivated without entering this passcode."
                         },
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-                    Spacer(modifier = Modifier.height(10.dp))
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("60s Unlock", color = p.statusAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Security PIN
+        item {
+            LiquidSectionHeader("SECURITY PIN")
+            LiquidGlassCard {
+                Text("Deactivation Lock", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text(
+                    text = if (hasSecurityPasscode) "PIN required to deactivate" else "10-minute cooldown active when no PIN is set",
+                    color = p.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
+                        onClick = {
+                            currentPasscodeInput = ""
+                            newPasscodeInput = ""
+                            confirmPasscodeInput = ""
+                            passcodeDialogError = null
+                            showSetPasscodeDialog = true
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text(if (hasSecurityPasscode) "Change PIN" else "Set PIN", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
 
                     if (hasSecurityPasscode) {
-                        OutlinedTextField(
-                            value = currentPasscodeInput,
-                            onValueChange = {
-                                currentPasscodeInput = it
+                        LiquidPressSurface(
+                            onClick = {
+                                currentPasscodeInput = ""
                                 passcodeDialogError = null
+                                newPasscodeInput = "REMOVE"
+                                showSetPasscodeDialog = true
                             },
-                            label = { Text("Current Passcode") },
-                            placeholder = { Text("Enter current PIN") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyberGreen,
-                                unfocusedBorderColor = CyberCardBorder
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                    }
-
-                    if (!isRemoving) {
-                        OutlinedTextField(
-                            value = newPasscodeInput,
-                            onValueChange = {
-                                newPasscodeInput = it
-                                passcodeDialogError = null
-                            },
-                            label = { Text("New Passcode (4-6 digits)") },
-                            placeholder = { Text("Enter new PIN") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyberGreen,
-                                unfocusedBorderColor = CyberCardBorder
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        OutlinedTextField(
-                            value = confirmPasscodeInput,
-                            onValueChange = {
-                                confirmPasscodeInput = it
-                                passcodeDialogError = null
-                            },
-                            label = { Text("Confirm New Passcode") },
-                            placeholder = { Text("Re-enter new PIN") },
-                            singleLine = true,
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = CyberGreen,
-                                unfocusedBorderColor = CyberCardBorder
-                            )
-                        )
-                    }
-
-                    if (passcodeDialogError != null) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(passcodeDialogError!!, color = CyberRed, fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val storedHash = app.databaseHelper.getSecurityPasscodeHash()
-                        if (hasSecurityPasscode) {
-                            if (storedHash == null || !app.keyStoreHelper.verifyPasscode(currentPasscodeInput, storedHash)) {
-                                passcodeDialogError = "Current passcode is incorrect."
-                                return@Button
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.statusRedSoft
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                                Text("Remove PIN", color = p.statusRed, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
+                    }
+                }
+            }
+        }
 
-                        if (isRemoving) {
-                            app.databaseHelper.setSecurityPasscodeHash(null)
-                            hasSecurityPasscode = false
-                            showSetPasscodeDialog = false
-                            Toast.makeText(context, "Security Passcode removed.", Toast.LENGTH_SHORT).show()
-                        } else {
-                            if (newPasscodeInput.length < 4) {
-                                passcodeDialogError = "Passcode must be at least 4 characters."
-                                return@Button
+        // System
+        item {
+            LiquidSectionHeader("SYSTEM")
+            LiquidGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Hide App Icon", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                        Text(
+                            text = "Reopen via notification or safenet://open",
+                            color = p.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Switch(
+                        checked = !isIconVisible,
+                        onCheckedChange = { hide ->
+                            val success = LauncherManager.setLauncherIconVisible(context, !hide)
+                            if (success) {
+                                isIconVisible = !hide
                             }
-                            if (newPasscodeInput != confirmPasscodeInput) {
-                                passcodeDialogError = "New passcodes do not match."
-                                return@Button
-                            }
-                            val newHash = app.keyStoreHelper.hashPasscode(newPasscodeInput)
-                            app.databaseHelper.setSecurityPasscodeHash(newHash)
-                            hasSecurityPasscode = true
-                            showSetPasscodeDialog = false
-                            Toast.makeText(context, "Security Passcode successfully saved!", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = p.accentBlue,
+                            uncheckedThumbColor = Color.White,
+                            uncheckedTrackColor = p.glassNestedSurface,
+                            uncheckedBorderColor = p.divider
+                        )
+                    )
+                }
+
+                HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 12.dp))
+
+                Text("Always-On VPN", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                Text(
+                    text = "Enable Always-on VPN and Lockdown in Android VPN settings",
+                    color = p.textSecondary,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                )
+
+                LiquidPressSurface(
+                    onClick = {
+                        try {
+                            context.startActivity(AlwaysOnVpnHelper.createOpenVpnSettingsIntent())
+                        } catch (_: Exception) {
+                            Toast.makeText(context, "Open Settings -> Network -> VPN", Toast.LENGTH_LONG).show()
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRemoving) CyberRed else CyberGreen,
-                        contentColor = if (isRemoving) Color.White else Color.Black
-                    )
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    containerColor = p.glassNestedSurface
                 ) {
-                    Text(if (isRemoving) "Remove Passcode" else "Save Passcode", fontWeight = FontWeight.Bold)
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                        Text("Open Android VPN Settings", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSetPasscodeDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
+            }
+        }
+
+        // Upstream DNS
+        item {
+            LiquidSectionHeader("UPSTREAM DNS")
+            LiquidGlassCard {
+                DnsResolver.UpstreamProvider.values().forEachIndexed { index, provider ->
+                    if (index > 0) {
+                        HorizontalDivider(color = p.divider, modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                selectedProvider = provider
+                                lockManager.upstreamProviderName = provider.name
+                                SafeNetVpnService.dnsResolver?.currentProvider = provider
+                            },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = selectedProvider == provider,
+                            onClick = {
+                                selectedProvider = provider
+                                lockManager.upstreamProviderName = provider.name
+                                SafeNetVpnService.dnsResolver?.currentProvider = provider
+                            },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = p.accentBlue,
+                                unselectedColor = p.textMuted
+                            )
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column {
+                            Text(provider.displayName, color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                            Text(provider.primaryIpv4, color = p.textSecondary, fontSize = 12.sp)
+                        }
+                    }
                 }
-            },
-            containerColor = CyberCard
-        )
+            }
+        }
+
+        // Backup
+        item {
+            LiquidSectionHeader("BACKUP")
+            LiquidGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
+                        onClick = {
+                            val exportRes = ConfigRecoveryManager.exportConfiguration(context)
+                            val json = exportRes.jsonString
+                            if (exportRes.success && json != null) {
+                                clipboardManager.setText(AnnotatedString(json))
+                                Toast.makeText(context, "Backup copied", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, "Export failed", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Export", color = p.accentBlue, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    LiquidPressSurface(
+                        onClick = {
+                            restoreError = null
+                            restoreInputText = ""
+                            showRestoreDialog = true
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Restore", color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Device Owner
+        item {
+            LiquidSectionHeader("DEVICE OWNER")
+            LiquidGlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Status", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                    Text(
+                        text = if (isDeviceOwner) "Active" else "Standard",
+                        color = if (isDeviceOwner) p.statusGreen else p.textSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = adbCommand,
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 11.sp,
+                    color = p.textSecondary
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LiquidPressSurface(
+                    onClick = {
+                        clipboardManager.setText(AnnotatedString(adbCommand))
+                        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    containerColor = p.glassNestedSurface
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 9.dp), contentAlignment = Alignment.Center) {
+                        Text("Copy ADB Command", color = p.accentBlue, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
     }
 
-    if (showTempUnlockDialog) {
-        AlertDialog(
-            onDismissRequest = { showTempUnlockDialog = false },
-            title = { Text("Authorize 60s Settings Unlock", color = TextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Column {
-                    Text(
-                        "Enter your Security PIN to temporarily pause Anti-Uninstall protection for 60 seconds.",
-                        color = TextSecondary,
-                        fontSize = 12.sp
+    if (showRestoreDialog) {
+        Dialog(onDismissRequest = { showRestoreDialog = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                Text("Restore Backup", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = restoreInputText,
+                    onValueChange = { restoreInputText = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp),
+                    placeholder = { Text("Paste JSON backup") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.accentBlue,
+                        unfocusedBorderColor = p.divider
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OutlinedTextField(
-                        value = tempUnlockPin,
-                        onValueChange = {
-                            tempUnlockPin = it
-                            tempUnlockError = null
+                )
+                if (restoreError != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(restoreError!!, color = p.statusRed, fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
+                        onClick = { showRestoreDialog = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    LiquidPressSurface(
+                        onClick = {
+                            val result = ConfigRecoveryManager.importConfiguration(context, restoreInputText)
+                            if (result.success) {
+                                showRestoreDialog = false
+                                Toast.makeText(context, "Restored ${result.restoredRulesCount} rules", Toast.LENGTH_SHORT).show()
+                            } else {
+                                restoreError = result.error
+                            }
                         },
-                        label = { Text("Security Passcode") },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.accentBlue
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Restore", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showSetPasscodeDialog) {
+        val isRemoving = newPasscodeInput == "REMOVE"
+        Dialog(onDismissRequest = { showSetPasscodeDialog = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                Text(
+                    text = when {
+                        isRemoving -> "Remove PIN"
+                        hasSecurityPasscode -> "Change PIN"
+                        else -> "Set Security PIN"
+                    },
+                    color = p.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 18.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (hasSecurityPasscode) {
+                    OutlinedTextField(
+                        value = currentPasscodeInput,
+                        onValueChange = {
+                            currentPasscodeInput = it
+                            passcodeDialogError = null
+                        },
+                        label = { Text("Current PIN") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = CyberGreen,
-                            unfocusedBorderColor = CyberCardBorder
+                            focusedBorderColor = p.accentBlue,
+                            unfocusedBorderColor = p.divider
                         )
                     )
-                    if (tempUnlockError != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(tempUnlockError!!, color = CyberRed, fontSize = 11.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                if (!isRemoving) {
+                    OutlinedTextField(
+                        value = newPasscodeInput,
+                        onValueChange = {
+                            newPasscodeInput = it
+                            passcodeDialogError = null
+                        },
+                        label = { Text("New PIN (4+ digits)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.accentBlue,
+                            unfocusedBorderColor = p.divider
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = confirmPasscodeInput,
+                        onValueChange = {
+                            confirmPasscodeInput = it
+                            passcodeDialogError = null
+                        },
+                        label = { Text("Confirm PIN") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = p.accentBlue,
+                            unfocusedBorderColor = p.divider
+                        )
+                    )
+                }
+
+                if (passcodeDialogError != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(passcodeDialogError!!, color = p.statusRed, fontSize = 12.sp)
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    LiquidPressSurface(
+                        onClick = { showSetPasscodeDialog = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    LiquidPressSurface(
+                        onClick = {
+                            val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                            if (hasSecurityPasscode) {
+                                if (storedHash == null || !app.keyStoreHelper.verifyPasscode(currentPasscodeInput, storedHash)) {
+                                    passcodeDialogError = "Incorrect current PIN"
+                                    return@LiquidPressSurface
+                                }
+                            }
+
+                            if (isRemoving) {
+                                app.databaseHelper.setSecurityPasscodeHash(null)
+                                hasSecurityPasscode = false
+                                showSetPasscodeDialog = false
+                                Toast.makeText(context, "PIN removed", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (newPasscodeInput.length < 4) {
+                                    passcodeDialogError = "Minimum 4 characters"
+                                    return@LiquidPressSurface
+                                }
+                                if (newPasscodeInput != confirmPasscodeInput) {
+                                    passcodeDialogError = "PINs do not match"
+                                    return@LiquidPressSurface
+                                }
+                                val newHash = app.keyStoreHelper.hashPasscode(newPasscodeInput)
+                                app.databaseHelper.setSecurityPasscodeHash(newHash)
+                                hasSecurityPasscode = true
+                                showSetPasscodeDialog = false
+                                Toast.makeText(context, "PIN saved", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = if (isRemoving) p.statusRed else p.accentBlue
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text(if (isRemoving) "Remove" else "Save", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val storedHash = app.databaseHelper.getSecurityPasscodeHash()
-                        if (storedHash != null && app.keyStoreHelper.verifyPasscode(tempUnlockPin, storedHash)) {
-                            lockManager.grantTemporarySettingsUnlock(60_000L)
-                            showTempUnlockDialog = false
-                            Toast.makeText(context, "Settings unlocked for 60 seconds.", Toast.LENGTH_LONG).show()
-                        } else {
-                            tempUnlockError = "Incorrect passcode."
-                        }
+            }
+        }
+    }
+
+    if (showTempUnlockDialog) {
+        Dialog(onDismissRequest = { showTempUnlockDialog = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                Text("Enter Security PIN", color = p.textPrimary, fontWeight = FontWeight.SemiBold, fontSize = 18.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = tempUnlockPin,
+                    onValueChange = {
+                        tempUnlockPin = it
+                        tempUnlockError = null
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberAmber, contentColor = Color.Black)
+                    label = { Text("PIN") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.accentBlue,
+                        unfocusedBorderColor = p.divider
+                    )
+                )
+                if (tempUnlockError != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(tempUnlockError!!, color = p.statusRed, fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Unlock 60s", fontWeight = FontWeight.Bold)
+                    LiquidPressSurface(
+                        onClick = { showTempUnlockDialog = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    LiquidPressSurface(
+                        onClick = {
+                            val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                            if (storedHash != null && app.keyStoreHelper.verifyPasscode(tempUnlockPin, storedHash)) {
+                                lockManager.grantTemporarySettingsUnlock(60_000L)
+                                showTempUnlockDialog = false
+                                Toast.makeText(context, "Unlocked for 60s", Toast.LENGTH_SHORT).show()
+                            } else {
+                                tempUnlockError = "Incorrect PIN"
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.accentBlue
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Unlock 60s", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTempUnlockDialog = false }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            },
-            containerColor = CyberCard
-        )
+            }
+        }
     }
 }

@@ -1,14 +1,11 @@
 package com.safenet.android.ui.reports
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -16,9 +13,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.domain.model.BlockEvent
-import com.safenet.android.domain.model.SecurityEvent
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
 import java.text.SimpleDateFormat
@@ -31,10 +28,9 @@ fun ReportsScreen(
     val app = SafeNetApplication.instance
     val db = app.databaseHelper
     val filterEngine = SafeNetVpnService.filterEngine
+    val p = SafeNetColors.current
 
     var blockEvents by remember { mutableStateOf<List<BlockEvent>>(emptyList()) }
-    var securityEvents by remember { mutableStateOf<List<SecurityEvent>>(emptyList()) }
-    var totalBlocked by remember { mutableStateOf(filterEngine.totalQueriesBlocked.get()) }
     var adultBlocked by remember { mutableStateOf(filterEngine.adultQueriesBlocked.get()) }
     var malwareBlocked by remember { mutableStateOf(filterEngine.malwareQueriesBlocked.get()) }
     var phishingBlocked by remember { mutableStateOf(filterEngine.phishingQueriesBlocked.get()) }
@@ -43,8 +39,6 @@ fun ReportsScreen(
 
     LaunchedEffect(Unit) {
         blockEvents = db.getRecentBlockEvents()
-        securityEvents = db.getRecentSecurityEvents()
-        totalBlocked = filterEngine.totalQueriesBlocked.get()
         adultBlocked = filterEngine.adultQueriesBlocked.get()
         malwareBlocked = filterEngine.malwareQueriesBlocked.get()
         phishingBlocked = filterEngine.phishingQueriesBlocked.get()
@@ -53,72 +47,47 @@ fun ReportsScreen(
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(CyberBackground)
             .padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        contentPadding = PaddingValues(top = 4.dp, bottom = 108.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Analytics Summary Grid
         item {
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                colors = CardDefaults.cardColors(containerColor = CyberCard),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("THREAT & CONTENT INTERCEPTIONS", color = TextMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        CategoryStatCol("Adult Blocked", adultBlocked.toString(), CyberRed)
-                        CategoryStatCol("Malware Blocked", malwareBlocked.toString(), CyberAmber)
-                        CategoryStatCol("Phishing Blocked", phishingBlocked.toString(), CyberBlue)
-                    }
+            LiquidGlassCard(shape = RoundedCornerShape(22.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    CategoryStatCol("Adult", adultBlocked.toString(), p.statusRed)
+                    CategoryStatCol("Malware", malwareBlocked.toString(), p.statusAmber)
+                    CategoryStatCol("Phishing", phishingBlocked.toString(), p.accentBlue)
                 }
             }
         }
 
-        // Action Toolbar
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                LiquidSectionHeader("RECENT BLOCKS")
                 Text(
-                    text = "RECENT FILTERED EVENTS",
+                    text = "Clear",
+                    color = p.statusRed,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = TextMuted,
-                    letterSpacing = 1.sp
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clickable { showPurgeConfirmation = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-
-                TextButton(
-                    onClick = { showPurgeConfirmation = true }
-                ) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = null, tint = CyberRed, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Purge Logs", color = CyberRed, fontSize = 12.sp)
-                }
             }
         }
 
         if (blockEvents.isEmpty()) {
             item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
-                    colors = CardDefaults.cardColors(containerColor = CyberCard),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Box(modifier = Modifier.padding(24.dp).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                        Text("No blocked events recorded yet", color = TextSecondary, fontSize = 13.sp)
+                LiquidGlassCard(shape = RoundedCornerShape(20.dp)) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
+                        Text("No blocked events yet", color = p.textSecondary, fontSize = 13.sp)
                     }
                 }
             }
@@ -130,67 +99,83 @@ fun ReportsScreen(
     }
 
     if (showPurgeConfirmation) {
-        AlertDialog(
-            onDismissRequest = { showPurgeConfirmation = false },
-            title = { Text("Purge Event History", color = TextPrimary) },
-            text = {
-                Text("This will delete local block records and non-critical security telemetry. Active policies and device config will be preserved.", color = TextSecondary)
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        db.purgeEventHistory()
-                        blockEvents = emptyList()
-                        showPurgeConfirmation = false
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = CyberRed)
+        Dialog(onDismissRequest = { showPurgeConfirmation = false }) {
+            LiquidGlassCard(
+                elevated = true,
+                shape = RoundedCornerShape(24.dp),
+                contentPadding = PaddingValues(22.dp)
+            ) {
+                Text("Clear Activity", color = p.textPrimary, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Delete recorded block logs? Active policies remain unchanged.",
+                    color = p.textSecondary,
+                    fontSize = 13.sp
+                )
+                Spacer(modifier = Modifier.height(18.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Purge All", color = Color.White)
+                    LiquidPressSurface(
+                        onClick = { showPurgeConfirmation = false },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.glassNestedSurface
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Cancel", color = p.textSecondary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    LiquidPressSurface(
+                        onClick = {
+                            db.purgeEventHistory()
+                            blockEvents = emptyList()
+                            showPurgeConfirmation = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.statusRed
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Clear", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showPurgeConfirmation = false }) {
-                    Text("Cancel", color = TextSecondary)
-                }
-            },
-            containerColor = CyberCard
-        )
+            }
+        }
     }
 }
 
 @Composable
 private fun CategoryStatCol(label: String, value: String, color: Color) {
-    Column {
-        Text(label, color = TextSecondary, fontSize = 11.sp)
-        Text(value, color = color, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    val p = SafeNetColors.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, color = color, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = p.textSecondary, fontSize = 12.sp)
     }
 }
 
 @Composable
 private fun BlockEventRow(event: BlockEvent) {
+    val p = SafeNetColors.current
     val dateFormat = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
     val formattedTime = remember(event.timestamp) { dateFormat.format(Date(event.timestamp)) }
 
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .border(1.dp, CyberCardBorder, RoundedCornerShape(10.dp)),
-        colors = CardDefaults.cardColors(containerColor = CyberCard),
-        shape = RoundedCornerShape(10.dp)
+    LiquidGlassCard(
+        shape = RoundedCornerShape(18.dp),
+        contentPadding = PaddingValues(14.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp).fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(event.domain, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("Category: ${event.category.title}", color = CyberRed, fontSize = 12.sp)
+                Text(event.domain, color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text(event.category.title, color = p.textSecondary, fontSize = 12.sp)
             }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(formattedTime, color = TextSecondary, fontSize = 11.sp)
-                Text(event.actionTaken, color = TextMuted, fontSize = 11.sp)
-            }
+            Text(formattedTime, color = p.textMuted, fontSize = 12.sp)
         }
     }
 }

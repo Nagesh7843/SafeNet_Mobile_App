@@ -5,14 +5,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material3.*
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.ui.theme.*
 
@@ -34,147 +35,141 @@ class BlockedActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        val target = intent.getStringExtra(EXTRA_BLOCKED_TARGET) ?: "Restricted Content"
-        val reason = intent.getStringExtra(EXTRA_BLOCKED_REASON) ?: "Blocked by SafeNet NSFW & Tamper Guard"
-        val categoryLabel = intent.getStringExtra(EXTRA_CATEGORY_LABEL) ?: "NSFW Protection"
+        val target = intent.getStringExtra(EXTRA_BLOCKED_TARGET) ?: "Restricted content"
+        val reason = intent.getStringExtra(EXTRA_BLOCKED_REASON) ?: "Blocked by SafeNet"
+        val categoryLabel = intent.getStringExtra(EXTRA_CATEGORY_LABEL) ?: "Protection"
 
         val lockManager = SafeNetApplication.instance.strictLockManager
         val cleanDays = lockManager.getCleanDays()
         val totalBlocked = lockManager.getAccessibilityBlocksCount()
+        val mode = try {
+            AppearanceMode.valueOf(lockManager.appearanceMode)
+        } catch (_: Exception) {
+            AppearanceMode.LIGHT
+        }
 
         setContent {
-            SafeNetTheme {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(CyberBackground)
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Card(
+            SafeNetTheme(appearanceMode = mode) {
+                val p = SafeNetColors.current
+
+                LiquidGlassBackground {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, CyberRedGlow, RoundedCornerShape(20.dp)),
-                        colors = CardDefaults.cardColors(containerColor = CyberCard),
-                        shape = RoundedCornerShape(20.dp)
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                        LiquidGlassCard(
+                            elevated = true,
+                            shape = RoundedCornerShape(26.dp),
+                            contentPadding = PaddingValues(24.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(76.dp)
-                                    .clip(CircleShape)
-                                    .background(CyberRedGlow),
-                                contentAlignment = Alignment.Center
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Shield,
-                                    contentDescription = "Blocked",
-                                    tint = CyberRed,
-                                    modifier = Modifier.size(42.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(64.dp)
+                                        .clip(CircleShape)
+                                        .background(p.statusRedSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Shield,
+                                        contentDescription = "Blocked",
+                                        tint = p.statusRed,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                Text(
+                                    text = "Access Blocked",
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = p.textPrimary
                                 )
-                            }
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(4.dp))
 
-                            Text(
-                                text = "Blocked by SafeNet",
-                                fontSize = 22.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CyberRed
-                            )
-
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            Box(
-                                modifier = Modifier
-                                    .background(CyberSurface, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
                                 Text(
                                     text = categoryLabel,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CyberAmber
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = p.accentBlue
                                 )
-                            }
 
-                            Spacer(modifier = Modifier.height(14.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                            Text(
-                                text = reason,
-                                fontSize = 14.sp,
-                                color = TextPrimary,
-                                textAlign = TextAlign.Center
-                            )
+                                Text(
+                                    text = reason,
+                                    fontSize = 14.sp,
+                                    color = p.textSecondary,
+                                    textAlign = TextAlign.Center
+                                )
 
-                            Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
 
-                            Text(
-                                text = "Intercepted: $target",
-                                fontSize = 12.sp,
-                                color = TextMuted,
-                                textAlign = TextAlign.Center
-                            )
+                                Text(
+                                    text = target,
+                                    fontSize = 12.sp,
+                                    color = p.textMuted,
+                                    textAlign = TextAlign.Center
+                                )
 
-                            Spacer(modifier = Modifier.height(18.dp))
+                                Spacer(modifier = Modifier.height(18.dp))
 
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                colors = CardDefaults.cardColors(containerColor = CyberSurface),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
+                                HorizontalDivider(color = p.divider)
+
+                                Spacer(modifier = Modifier.height(14.dp))
+
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(14.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = "$cleanDays d",
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CyberGreen
-                                        )
-                                        Text("Clean Streak", fontSize = 11.sp, color = TextSecondary)
+                                        Text("${cleanDays}d", fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = p.statusGreen)
+                                        Text("Clean streak", fontSize = 12.sp, color = p.textSecondary)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = totalBlocked.toString(),
-                                            fontSize = 18.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = CyberBlue
-                                        )
-                                        Text("Guard Blocks", fontSize = 11.sp, color = TextSecondary)
+                                        Text(totalBlocked.toString(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = p.textPrimary)
+                                        Text("Blocked", fontSize = 12.sp, color = p.textSecondary)
                                     }
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(20.dp))
+                                Spacer(modifier = Modifier.height(22.dp))
 
-                            Button(
-                                onClick = {
-                                    val homeIntent = Intent(Intent.ACTION_MAIN).apply {
-                                        addCategory(Intent.CATEGORY_HOME)
-                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                LiquidPressSurface(
+                                    onClick = {
+                                        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+                                            addCategory(Intent.CATEGORY_HOME)
+                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                        }
+                                        startActivity(homeIntent)
+                                        finish()
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    containerColor = p.accentBlue
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 13.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Return Home",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp
+                                        )
                                     }
-                                    startActivity(homeIntent)
-                                    finish()
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = CyberGreen,
-                                    contentColor = Color.Black
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Return Home Safely", fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
