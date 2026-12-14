@@ -31,12 +31,16 @@ class SafeNetAccessibilityService : AccessibilityService() {
     @Volatile
     private var serviceConnectedAtMs = 0L
 
+    @Volatile
+    private var lastSafeNetContextSeenMs = 0L
+
     companion object {
         @Volatile
         var isServiceConnected: Boolean = false
             private set
 
         private const val BLOCK_COOLDOWN_MS = 1200L
+        private const val SAFENET_CONTEXT_WINDOW_MS = 8000L
 
         private val BROWSER_PACKAGES = setOf(
             "com.android.chrome",
@@ -68,15 +72,6 @@ class SafeNetAccessibilityService : AccessibilityService() {
             "com.facebook.katana"
         )
 
-        private val TAMPER_SETTINGS_PACKAGES = setOf(
-            "com.android.settings",
-            "com.google.android.packageinstaller",
-            "com.android.packageinstaller",
-            "com.samsung.android.packageinstaller",
-            "com.miui.securitycenter",
-            "com.coloros.safecenter"
-        )
-
         private val BROWSER_URL_BAR_IDS = listOf(
             "com.android.chrome:id/url_bar",
             "com.microsoft.emmx:id/url_bar",
@@ -88,17 +83,6 @@ class SafeNetAccessibilityService : AccessibilityService() {
             "com.vivaldi.browser:id/url_bar"
         )
 
-        private val DANGEROUS_SETTINGS_TERMS = listOf(
-            "uninstall",
-            "force stop",
-            "clear storage",
-            "clear data",
-            "deactivate",
-            "disconnect",
-            "forget vpn",
-            "turn off",
-            "use safenet"
-        )
     }
 
     override fun onServiceConnected() {
@@ -127,7 +111,7 @@ class SafeNetAccessibilityService : AccessibilityService() {
             when {
                 BROWSER_PACKAGES.contains(pkg) -> inspectBrowserScreen(pkg, root)
                 SOCIAL_VIDEO_PACKAGES.contains(pkg) -> inspectSocialVideoApp(pkg, root)
-                TAMPER_SETTINGS_PACKAGES.contains(pkg) -> inspectSettingsTamper(pkg, root)
+                TamperDetectionPolicy.shouldMonitorPackage(pkg) -> inspectSettingsTamper(pkg, root)
             }
         } catch (e: Exception) {
             android.util.Log.w("SafeNetAccessibility", "Inspection error: ${e.message}")
@@ -259,12 +243,20 @@ class SafeNetAccessibilityService : AccessibilityService() {
         collectNodeTexts(root, texts, depth = 0, maxNodes = 60)
         val joinedLower = texts.joinToString(" ").lowercase()
 
-        val mentionsSafeNet = joinedLower.contains("safenet") || joinedLower.contains(packageName)
-        if (!mentionsSafeNet) return
+        val now = System.currentTimeMillis()
+        val hasRecentContext = (now - lastSafeNetContextSeenMs) <= SAFENET_CONTEXT_WINDOW_MS
+        val verdict = TamperDetectionPolicy.evaluate(
+            pkg = pkg,
+            joinedLowerText = joinedLower,
+            packageName = packageName,
+            hasRecentSafeNetContext = hasRecentContext
+        )
 
-        val hasDangerousContext = DANGEROUS_SETTINGS_TERMS.any { joinedLower.contains(it) }
-        if (hasDangerousContext) {
-            val now = System.currentTimeMillis()
+        if (verdict.mentionsSafeNet) {
+            lastSafeNetContextSeenMs = now
+        }
+
+        if (verdict.shouldBlock) {
             if (now - lastBlockedTimestamp < BLOCK_COOLDOWN_MS) return
             lastBlockedTimestamp = now
 

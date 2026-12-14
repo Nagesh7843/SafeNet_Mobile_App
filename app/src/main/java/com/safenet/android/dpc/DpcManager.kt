@@ -3,6 +3,7 @@ package com.safenet.android.dpc
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
@@ -22,6 +23,26 @@ class DpcManager(private val context: Context) {
 
     fun isAdminActive(): Boolean {
         return devicePolicyManager.isAdminActive(adminComponent)
+    }
+
+    fun createAddDeviceAdminIntent(): Intent {
+        return Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+            putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, adminComponent)
+            putExtra(
+                DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                "Prevents direct uninstallation of SafeNet without authorization."
+            )
+        }
+    }
+
+    fun deactivateAdmin(): Boolean {
+        if (!isAdminActive() || isDeviceOwner()) return false
+        return try {
+            devicePolicyManager.removeActiveAdmin(adminComponent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /**

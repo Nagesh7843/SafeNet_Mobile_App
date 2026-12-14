@@ -60,8 +60,12 @@ fun DashboardScreen(
 
     val details by ProtectionStateManager.instance.details.collectAsState()
 
+    val dpcManager = app.dpcManager
     var isAccessibilityActive by remember {
         mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
+    }
+    var isAdminActive by remember {
+        mutableStateOf(dpcManager.isAdminActive())
     }
     var cleanDays by remember { mutableStateOf(lockManager.getCleanDays()) }
     var cleanHours by remember { mutableStateOf(lockManager.getCleanHoursRemainder()) }
@@ -73,6 +77,7 @@ fun DashboardScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isAccessibilityActive = AccessibilityHelper.isAccessibilityServiceEnabled(context)
+                isAdminActive = dpcManager.isAdminActive()
                 cleanDays = lockManager.getCleanDays()
                 cleanHours = lockManager.getCleanHoursRemainder()
                 longestStreakDays = lockManager.getLongestStreakDays()
@@ -257,6 +262,56 @@ fun DashboardScreen(
                                     fontSize = 14.sp
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Device Admin Uninstall Protection Banner (only when inactive)
+        if (!isAdminActive) {
+            item {
+                LiquidGlassCard(
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Uninstall Lock Off",
+                                color = p.statusAmber,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 14.sp
+                            )
+                            Text(
+                                text = "Enable Device Admin to block direct uninstall",
+                                color = p.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(12.dp))
+                        LiquidPressSurface(
+                            onClick = {
+                                try {
+                                    context.startActivity(dpcManager.createAddDeviceAdminIntent())
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Open Settings -> Security -> Device Admin -> SafeNet", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            containerColor = p.accentBlue
+                        ) {
+                            Text(
+                                text = "Activate",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+                            )
                         }
                     }
                 }

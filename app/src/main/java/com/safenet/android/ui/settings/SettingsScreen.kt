@@ -80,6 +80,9 @@ fun SettingsScreen(
     var isAccessibilityActive by remember {
         mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
     }
+    var isAdminActive by remember {
+        mutableStateOf(dpcManager.isAdminActive())
+    }
     var showTempUnlockDialog by remember { mutableStateOf(false) }
     var tempUnlockPin by remember { mutableStateOf("") }
     var tempUnlockError by remember { mutableStateOf<String?>(null) }
@@ -88,6 +91,7 @@ fun SettingsScreen(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 isAccessibilityActive = AccessibilityHelper.isAccessibilityServiceEnabled(context)
+                isAdminActive = dpcManager.isAdminActive()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -207,6 +211,50 @@ fun SettingsScreen(
                     ) {
                         Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
                             Text("60s Unlock", color = p.statusAmber, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(thickness = 0.5.dp, color = p.separator)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Device Admin Uninstall Lock", color = p.textPrimary, fontWeight = FontWeight.Medium, fontSize = 15.sp)
+                        Text(
+                            text = if (isAdminActive) "OS-level direct uninstall blocked" else "Required to block direct launcher/Play Store uninstall",
+                            color = p.textSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    Text(
+                        text = if (isAdminActive) "Active" else "Off",
+                        color = if (isAdminActive) p.statusGreen else p.statusAmber,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                if (!isAdminActive) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LiquidPressSurface(
+                        onClick = {
+                            try {
+                                context.startActivity(dpcManager.createAddDeviceAdminIntent())
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "Open Settings -> Security -> Device Admin -> SafeNet", Toast.LENGTH_LONG).show()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        containerColor = p.accentBlue
+                    ) {
+                        Box(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
+                            Text("Activate Device Admin", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }

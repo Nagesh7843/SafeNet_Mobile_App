@@ -14,12 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.engine.vpn.SafeNetVpnService
@@ -30,6 +33,7 @@ fun ProtectionScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val app = SafeNetApplication.instance
     val dpcManager = app.dpcManager
     val browserManager = app.browserPolicyManager
@@ -39,6 +43,16 @@ fun ProtectionScreen(
     val p = SafeNetColors.current
 
     var isLockdown by remember { mutableStateOf(dpcManager.isAlwaysOnLockdownEnabled()) }
+    var isAdminActive by remember { mutableStateOf(dpcManager.isAdminActive()) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAdminActive = dpcManager.isAdminActive()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var safeSearchEnabled by remember { mutableStateOf(filterEngine.enforceSafeSearch) }
     var isChromeRestricted by remember { mutableStateOf(browserManager.isChromeIncognitoRestricted()) }
     var browsers by remember { mutableStateOf(browserManager.getInstalledBrowsers()) }
@@ -155,16 +169,27 @@ fun ProtectionScreen(
                 HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "Anti-Uninstall Lock",
-                    subtitle = "Blocks uninstall, Force Stop, and Clear Data",
+                    subtitle = if (isAdminActive) {
+                        "Device Admin active — direct uninstall blocked"
+                    } else {
+                        "Blocks uninstall, Force Stop, and Clear Data (Activates Device Admin)"
+                    },
                     checked = antiUninstallEnabled,
                     onCheckedChange = { enable ->
                         if (enable) {
                             antiUninstallEnabled = true
                             lockManager.isAntiUninstallEnabled = true
+                            if (!dpcManager.isAdminActive()) {
+                                try {
+                                    context.startActivity(dpcManager.createAddDeviceAdminIntent())
+                                } catch (_: Exception) {}
+                            }
                         } else {
                             guardWeakeningAction {
                                 antiUninstallEnabled = false
                                 lockManager.isAntiUninstallEnabled = false
+                                dpcManager.deactivateAdmin()
+                                isAdminActive = dpcManager.isAdminActive()
                             }
                         }
                     }

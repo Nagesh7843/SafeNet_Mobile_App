@@ -20,6 +20,10 @@ class SafeNetDeviceAdminReceiver : DeviceAdminReceiver() {
         Toast.makeText(context, "SafeNet Device Admin Enabled", Toast.LENGTH_SHORT).show()
     }
 
+    override fun onDisableRequested(context: Context, intent: Intent): CharSequence {
+        return "SafeNet Anti-Uninstall Protection is active. Open SafeNet to verify your PIN before removing."
+    }
+
     override fun onDisabled(context: Context, intent: Intent) {
         super.onDisabled(context, intent)
         Toast.makeText(context, "SafeNet Device Admin Disabled", Toast.LENGTH_SHORT).show()
