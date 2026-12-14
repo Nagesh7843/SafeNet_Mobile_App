@@ -85,6 +85,7 @@ class StrictLockManager(context: Context) {
         private const val KEY_CUSTOM_UPSTREAM_IP = "custom_upstream_ip"
         private const val KEY_ENFORCE_SAFESEARCH = "enforce_safesearch"
         private const val KEY_APPEARANCE_MODE = "appearance_mode"
+        private const val KEY_PROTECTION_DESIRED = "protection_desired"
     }
 
     init {
@@ -230,4 +231,8 @@ class StrictLockManager(context: Context) {
     var appearanceMode: String
         get() = prefs.getString(KEY_APPEARANCE_MODE, "LIGHT") ?: "LIGHT"
         set(value) = prefs.edit().putString(KEY_APPEARANCE_MODE, value).apply()
+
+    var isProtectionDesired: Boolean
+        get() = prefs.getBoolean(KEY_PROTECTION_DESIRED, false)
+        set(value) = prefs.edit().putBoolean(KEY_PROTECTION_DESIRED, value).apply()
 }

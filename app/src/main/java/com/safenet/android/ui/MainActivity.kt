@@ -67,18 +67,17 @@ enum class SafeNetDestination(val title: String, val icon: ImageVector) {
 class MainActivity : ComponentActivity() {
 
     private var isRequestingVpnPermission = false
-    private var userDeclinedVpn = false
 
     private val vpnPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         isRequestingVpnPermission = false
         if (result.resultCode == Activity.RESULT_OK) {
-            userDeclinedVpn = false
+            SafeNetApplication.instance.strictLockManager.isProtectionDesired = true
             launchVpnService()
             requestNotificationPermissionIfNeeded()
         } else {
-            userDeclinedVpn = true
+            SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
             ProtectionStateManager.instance.onVpnStopped()
             Toast.makeText(
                 this,
@@ -96,8 +95,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        // Automatic activation: prioritize VPN authorization immediately without delay
-        autoStartVpnIfNeeded()
+        // Manual activation: reflect current state without auto-starting VPN
+        val lockMgr = SafeNetApplication.instance.strictLockManager
+        if (!SafeNetVpnService.isServiceActive) {
+            if (lockMgr.isProtectionDesired && VpnService.prepare(this) == null) {
+                launchVpnService()
+            } else {
+                ProtectionStateManager.instance.onVpnStopped()
+            }
+        }
 
         setContent {
             val lockManager = SafeNetApplication.instance.strictLockManager
@@ -218,13 +224,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        autoStartVpnIfNeeded()
+        // Keep activation manual; do not auto-start VPN on resume
     }
 
-    private fun autoStartVpnIfNeeded() {
+    private fun startVpnManually() {
         if (SafeNetVpnService.isServiceActive) return
         if (isRequestingVpnPermission) return
-        if (userDeclinedVpn) return
 
         val prepareIntent = VpnService.prepare(this)
         if (prepareIntent != null) {
@@ -232,6 +237,7 @@ class MainActivity : ComponentActivity() {
             ProtectionStateManager.instance.onVpnActivating()
             vpnPermissionLauncher.launch(prepareIntent)
         } else {
+            SafeNetApplication.instance.strictLockManager.isProtectionDesired = true
             launchVpnService()
             requestNotificationPermissionIfNeeded()
         }
@@ -247,12 +253,12 @@ class MainActivity : ComponentActivity() {
 
     private fun toggleVpn() {
         if (!SafeNetVpnService.isServiceActive) {
-            userDeclinedVpn = false
-            autoStartVpnIfNeeded()
+            startVpnManually()
         }
     }
 
     private fun requestAuthorizedDeactivateVpn() {
+        SafeNetApplication.instance.strictLockManager.isProtectionDesired = false
         val intent = Intent(this, SafeNetVpnService::class.java).apply {
             action = SafeNetVpnService.ACTION_STOP_VPN
             putExtra(SafeNetVpnService.EXTRA_AUTHORIZED_STOP, true)

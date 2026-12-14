@@ -4,18 +4,19 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.safenet.android.core.lock.StrictLockManager
 import com.safenet.android.core.monitor.PermissionMonitor
 import com.safenet.android.engine.vpn.SafeNetVpnService
 
 /**
- * Automatically resumes SafeNet protection after an application update (MY_PACKAGE_REPLACED).
+ * Resumes SafeNet protection after an application update when protection was previously enabled.
  */
 class PackageReplacedReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            // Check if VPN authorization is already granted
-            if (PermissionMonitor.isVpnAuthorized(context)) {
+            val lockManager = StrictLockManager(context.applicationContext)
+            if (lockManager.isProtectionDesired && PermissionMonitor.isVpnAuthorized(context)) {
                 val vpnIntent = Intent(context, SafeNetVpnService::class.java).apply {
                     action = SafeNetVpnService.ACTION_START_VPN
                 }

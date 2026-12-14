@@ -4,13 +4,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import com.safenet.android.core.lock.StrictLockManager
 import com.safenet.android.core.monitor.PermissionMonitor
 import com.safenet.android.dpc.DpcManager
 import com.safenet.android.engine.vpn.SafeNetVpnService
 
 /**
- * Recovers SafeNet VPN protection after device reboot for BOTH
- * Device Owner managed setups and standard APK installations.
+ * Recovers SafeNet VPN protection after device reboot when protection was active.
  */
 class BootReceiver : BroadcastReceiver() {
 
@@ -18,15 +18,16 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             val appContext = context.applicationContext
             val dpcManager = DpcManager(appContext)
+            val lockManager = StrictLockManager(appContext)
 
             if (dpcManager.isDeviceOwner()) {
-                // Re-affirm baseline Device Owner policies
                 dpcManager.applyBaselineDeviceOwnerPolicies()
             }
 
-            // For both Device Owner and standard APK installations:
-            // If VPN permission is granted, start SafeNet VPN
-            if (PermissionMonitor.isVpnAuthorized(appContext)) {
+            // Resume only if user had protection active (or Device Owner) and VPN permission is granted
+            if ((lockManager.isProtectionDesired || dpcManager.isDeviceOwner()) &&
+                PermissionMonitor.isVpnAuthorized(appContext)
+            ) {
                 val vpnIntent = Intent(appContext, SafeNetVpnService::class.java).apply {
                     action = SafeNetVpnService.ACTION_START_VPN
                 }

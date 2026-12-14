@@ -65,8 +65,13 @@ class TamperMonitor(
                 return false
             }
         } else {
-            // Self-Healing Watchdog: If authorized but VPN was dropped/killed unexpectedly, reactivate
-            if (!SafeNetVpnService.isServiceActive) {
+            // Self-Healing Watchdog: Only recover if user manually activated protection (isProtectionDesired == true)
+            val protectionDesired = try {
+                SafeNetApplication.instance.strictLockManager.isProtectionDesired
+            } catch (_: Exception) {
+                false
+            }
+            if (!SafeNetVpnService.isServiceActive && protectionDesired) {
                 val currentState = stateManager.details.value.state
                 if (currentState != ProtectionState.VPN_DISABLED && currentState != ProtectionState.NOT_CONFIGURED) {
                     val vpnIntent = android.content.Intent(context, SafeNetVpnService::class.java).apply {
