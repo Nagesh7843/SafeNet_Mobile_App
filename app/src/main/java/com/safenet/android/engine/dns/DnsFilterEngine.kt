@@ -190,7 +190,18 @@ class DnsFilterEngine {
             "missav.com", "jable.tv", "7mmtv.tv", "supjav.com", "javhd.com",
             "porn.com", "sex.com", "xxx.com", "adult.xyz", "adult.com",
             "xxxvideo.com", "xxxporn.com", "hotporn.com", "extreme-tube.com",
-            "heavy-r.com", "motherless.com", "pornmd.com", "nudevista.com"
+            "heavy-r.com", "motherless.com", "pornmd.com", "nudevista.com",
+            "redgifs.com", "txxx.com", "hclips.com", "upornia.com", "vjav.com",
+            "tubepornclassic.com", "voyeurhit.com", "hotmovs.com", "inporn.com",
+            "nuvid.com", "drtuber.com", "proporn.com", "alohatube.com", "zbporn.com",
+            "fapster.xxx", "pornerbros.com", "pornhat.com", "pornone.com", "porn300.com",
+            "porntrex.com", "sxyprn.com", "hqcollect.com", "perfectgirls.net",
+            "ixxx.com", "lobstertube.com", "pornrox.com", "tubegalore.com", "definebabe.com",
+            "xozilla.com", "ok.xxx", "sexvid.xxx", "hdporn92.com", "xfreehd.com",
+            "porn00.org", "pornhits.com", "pornwhite.com", "pornsharing.com", "xtube.com",
+            "xhamsterlive.com", "bongamodels.com", "stripchat.global", "chaturbate.eu",
+            "phncdn.com", "xvideos-cdn.com", "xhcdn.com", "ypncdn.com", "rdtcdn.com",
+            "eporner.cdn", "sb-cd.com", "ahcdn.com", "tnaflix.cdn"
         )
         for (domain in adultSeeds) {
             trie.insert(domain, DomainCategory.PORNOGRAPHY)

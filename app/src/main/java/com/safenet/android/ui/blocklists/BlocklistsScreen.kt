@@ -1,5 +1,6 @@
 package com.safenet.android.ui.blocklists
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -12,9 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.safenet.android.SafeNetApplication
 import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
@@ -23,15 +26,22 @@ import com.safenet.android.ui.theme.*
 fun BlocklistsScreen(
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val app = SafeNetApplication.instance
     val filterEngine = SafeNetVpnService.filterEngine
+    val nsfwEngine = app.nsfwKeywordEngine
+    val lockManager = app.strictLockManager
 
     var ruleCount by remember { mutableStateOf(filterEngine.trie.ruleCount) }
+    var customKeywords by remember { mutableStateOf(nsfwEngine.getCustomKeywords()) }
     var showAddBlockDialog by remember { mutableStateOf(false) }
     var showAddAllowDialog by remember { mutableStateOf(false) }
+    var showAddKeywordDialog by remember { mutableStateOf(false) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateStatusMessage by remember { mutableStateOf("Blocklists validated via SHA-256") }
 
     var customDomainInput by remember { mutableStateOf("") }
+    var customKeywordInput by remember { mutableStateOf("") }
 
     LazyColumn(
         modifier = modifier
@@ -58,7 +68,7 @@ fun BlocklistsScreen(
                     ) {
                         Column {
                             Text("Active Blocklist Engine", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                            Text("Local Radix Trie Storage", color = TextSecondary, fontSize = 12.sp)
+                            Text("Local Radix Trie + NSFW Keyword Storage", color = TextSecondary, fontSize = 12.sp)
                         }
                         Box(
                             modifier = Modifier
@@ -84,8 +94,8 @@ fun BlocklistsScreen(
                             Text("e3b0c442...98fc", color = CyberBlue, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                         }
                         Column {
-                            Text("Rollback Protection", color = TextSecondary, fontSize = 12.sp)
-                            Text("Enabled", color = CyberGreen, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Custom Keywords", color = TextSecondary, fontSize = 12.sp)
+                            Text(customKeywords.size.toString(), color = CyberGreen, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                         }
                     }
 
@@ -94,7 +104,6 @@ fun BlocklistsScreen(
                     Button(
                         onClick = {
                             isUpdating = true
-                            // Atomic update test / seed
                             filterEngine.trie.insert("new-threat-domain.xyz", DomainCategory.MALWARE)
                             ruleCount = filterEngine.trie.ruleCount
                             isUpdating = false
@@ -157,6 +166,78 @@ fun BlocklistsScreen(
                 }
             }
         }
+
+        // NSFW Keyword Blacklist Section
+        item {
+            Text(
+                text = "CUSTOM NSFW KEYWORD BLACKLIST",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextMuted,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+            )
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
+                colors = CardDefaults.cardColors(containerColor = CyberCard),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Built-in NSFW keyword engine actively blocks 70+ explicit terms in browser URLs & search bars. Add extra keywords below:",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Button(
+                        onClick = { showAddKeywordDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Add Custom Blocked Keyword", color = TextPrimary, fontSize = 13.sp)
+                    }
+
+                    if (customKeywords.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        customKeywords.forEach { kw ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                                    .background(CyberSurface, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(kw, color = TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                IconButton(
+                                    onClick = {
+                                        if (app.databaseHelper.hasSecurityPasscode() || lockManager.isHardLockoutActive()) {
+                                            Toast.makeText(context, "Cannot remove keywords while Security PIN or Strict Lock is active.", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            nsfwEngine.removeCustomKeyword(kw)
+                                            val updated = nsfwEngine.getCustomKeywords()
+                                            lockManager.saveCustomKeywords(updated)
+                                            customKeywords = updated
+                                        }
+                                    },
+                                    modifier = Modifier.size(24.dp)
+                                ) {
+                                    Icon(Icons.Default.Close, contentDescription = "Remove", tint = CyberRed, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Add Blocked Domain Dialog
@@ -184,11 +265,14 @@ fun BlocklistsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (customDomainInput.isNotBlank()) {
-                            filterEngine.trie.insert(customDomainInput.trim(), DomainCategory.CUSTOM_BLOCKED)
+                        val clean = customDomainInput.trim()
+                        if (clean.isNotBlank()) {
+                            filterEngine.trie.insert(clean, DomainCategory.CUSTOM_BLOCKED)
+                            app.databaseHelper.saveCustomDomainRule(clean, DomainCategory.CUSTOM_BLOCKED.id)
                             ruleCount = filterEngine.trie.ruleCount
                             customDomainInput = ""
                             showAddBlockDialog = false
+                            Toast.makeText(context, "Domain '$clean' blocked permanently.", Toast.LENGTH_SHORT).show()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CyberRed)
@@ -230,10 +314,13 @@ fun BlocklistsScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        if (customDomainInput.isNotBlank()) {
-                            filterEngine.addAllowedDomain(customDomainInput.trim())
+                        val clean = customDomainInput.trim()
+                        if (clean.isNotBlank()) {
+                            filterEngine.addAllowedDomain(clean)
+                            app.databaseHelper.saveAllowlistDomain(clean)
                             customDomainInput = ""
                             showAddAllowDialog = false
+                            Toast.makeText(context, "Domain '$clean' added to allowlist.", Toast.LENGTH_SHORT).show()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = CyberGreen)
@@ -243,6 +330,57 @@ fun BlocklistsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAddAllowDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            containerColor = CyberCard
+        )
+    }
+
+    // Add Custom NSFW Keyword Dialog
+    if (showAddKeywordDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddKeywordDialog = false },
+            title = { Text("Add Blocked NSFW Keyword", color = TextPrimary) },
+            text = {
+                Column {
+                    Text("Any browser URL or search query containing this keyword will be blocked immediately.", color = TextSecondary, fontSize = 13.sp)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = customKeywordInput,
+                        onValueChange = { customKeywordInput = it },
+                        placeholder = { Text("e.g. explicit-term") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberAmber,
+                            unfocusedBorderColor = CyberCardBorder
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val added = nsfwEngine.addCustomKeyword(customKeywordInput)
+                        if (added) {
+                            val updated = nsfwEngine.getCustomKeywords()
+                            lockManager.saveCustomKeywords(updated)
+                            customKeywords = updated
+                            customKeywordInput = ""
+                            showAddKeywordDialog = false
+                            Toast.makeText(context, "Keyword added to NSFW Guard.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(context, "Enter at least 2 characters.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberAmber)
+                ) {
+                    Text("Block Keyword", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddKeywordDialog = false }) {
                     Text("Cancel", color = TextSecondary)
                 }
             },

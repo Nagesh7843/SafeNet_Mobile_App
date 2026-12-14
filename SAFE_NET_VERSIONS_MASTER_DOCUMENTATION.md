@@ -22,6 +22,7 @@ This master document provides an exhaustive, unified record of the architecture,
 | **Version 2.1.0 APK (Strict Lock)** | `d:\safe_pc_app\releases\SafeNet_v2.1.0_strict_lock.apk` | **55.88 MB** (Hash verified, Permanent "No Turn-Off" Edition) |
 | **Version 2.2.0 APK (Anti-Clear & Auto-Active)** | `d:\safe_pc_app\releases\SafeNet_v2.2.0_anti_clear.apk` | **40.20 MB** (Hash verified, Auto-Active + Clear Data Protected) |
 | **Version 2.3.0 APK (Auto-Start & Guarded Lock)** | `d:\safe_pc_app\releases\SafeNet_v2.3.0_auto_guard.apk` | **40.27 MB** (Hash verified, Instant Auto-Start + PIN/Challenge Deactivation) |
+| **Version 2.4.1 APK (NSFW Guard & 10-Min Cooldown)** | `d:\safe_pc_app\releases\SafeNet_v2.4.1_10min_guard.apk` | **40.43 MB** (Hash verified, Accessibility Keyword/Tamper Guard + 10-Min Lock + DNS/DB Fixes) |
 | **Git Commit 1 (v1.0.0)** | Commit hash: `2fe3e7f` | `Release v1.0.0: SafeNet Mobile App Baseline` |
 | **Git Commit 2 (v2.0.0)** | Commit hash: `e122bab` | `feat(v2.0.0): SafeNet Mobile App Hardened Protection, Launcher Independence and Recovery` |
 | **Automated Test Suite** | 32 Unit Tests in `app/src/test` | **100% Passed (32/32 tests successful in 18s)** |
@@ -931,6 +932,35 @@ This release guarantees that SafeNet **starts protection automatically immediate
 - **Version Code:** `5`
 - **Version Name:** `2.3.0-auto-guard`
 - **SHA-256 Hash:** `DBF1CC2BC4E55AA58468E6CFD323AB330A115F300A0DB1B168D650A2454DC97C`
+- **Signing:** Debug Keystore signed (installs directly on Android 9.0 to Android 15)
+
+---
+
+## 11. Version 2.4.1 (SafeNet NSFW Guard, Anti-Uninstall Shield & 10-Minute Cooldown)
+
+### 11.1. Release Objective
+This release upgrades SafeNet into a multi-layer content and tamper defense suite combining local VPN DNS filtering, an on-device Accessibility Guard for browser URL/keyword and distraction filtering, Anti-Uninstall Settings protection, Storm Mode (Scheduled Risk Hours), a 10-minute cooling-off deactivation timer, and critical DNS/database stability fixes.
+
+### 11.2. Key Enhancements & Fixes
+1. **Browser URL & NSFW Keyword Guard (`NsfwKeywordEngine.kt`, `SafeNetAccessibilityService.kt`):**
+   - Inspects browser URL bars and search queries across major Android browsers to block explicit domains, NSFW keywords, Reddit NSFW routes, and optional Shorts/Reels feeds.
+   - Displays a dedicated cyber interception screen (`BlockedActivity.kt`) and records blocked attempts.
+2. **Anti-Uninstall & Settings Tamper Protection:**
+   - Intercepts unauthorized access to SafeNet App Info, Uninstall, Force Stop, Clear Data, VPN Disconnect, and Accessibility Turn-Off screens unless authorized via a PIN-gated 60-second Admin Unlock.
+3. **Strict Lock, Storm Mode & 10-Minute Cooling-Off Timer (`StrictLockManager.kt`):**
+   - Tracks Clean Streak & Habit Guard metrics on `DashboardScreen.kt`.
+   - Enforces a persisted 10-minute (`10:00`) countdown timer for deactivation when no Security PIN is configured, and locks weakening toggles behind Security PIN / Risk Hours.
+4. **Core Stability & DNS Fixes:**
+   - Removed `activeNetwork.bindSocket()` conflict in `DnsResolver.kt` so `vpnService.protect(socket)` works cleanly.
+   - Made DNS packet forwarding concurrent using an 8-thread `ExecutorService` and added mandatory RFC 8200 IPv6 UDP checksum calculation in `SafeNetVpnService.kt`.
+   - Fixed shared `SQLiteDatabase` connection closing in `SafeNetDatabaseHelper.kt` and added persistence for custom domains, allowlists, keywords, category toggles, SafeSearch, and upstream DNS selection.
+
+### 11.3. Release Details & Specification
+- **APK Filename:** `SafeNet_v2.4.1_10min_guard.apk`
+- **Output Directory:** `d:\safe_pc_app\releases\SafeNet_v2.4.1_10min_guard.apk`
+- **Version Code:** `7`
+- **Version Name:** `2.4.1-10min-guard`
+- **Automated Tests:** 44 passed, 0 failed across 9 unit test suites (`gradlew.bat test`).
 - **Signing:** Debug Keystore signed (installs directly on Android 9.0 to Android 15)
 
 

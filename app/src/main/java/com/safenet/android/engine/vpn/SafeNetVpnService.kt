@@ -14,6 +14,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import com.safenet.android.R
+import com.safenet.android.SafeNetApplication
 import com.safenet.android.core.state.ProtectionStateManager
 import com.safenet.android.domain.model.FilterAction
 import com.safenet.android.engine.dns.DnsFilterEngine
@@ -22,6 +23,9 @@ import com.safenet.android.engine.dns.DnsResolver
 import com.safenet.android.ui.MainActivity
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.Collections
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class SafeNetVpnService : VpnService() {
@@ -29,6 +33,8 @@ class SafeNetVpnService : VpnService() {
     private var vpnInterface: ParcelFileDescriptor? = null
     private val isRunning = AtomicBoolean(false)
     private var workerThread: Thread? = null
+    private var packetExecutor: ExecutorService? = null
+    private val activePhysicalNetworks = Collections.synchronizedSet(LinkedHashSet<Network>())
 
     private lateinit var connectivityManager: ConnectivityManager
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -52,7 +58,13 @@ class SafeNetVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        dnsResolver = DnsResolver(this)
+        dnsResolver = DnsResolver(this).apply {
+            try {
+                val lockMgr = SafeNetApplication.instance.strictLockManager
+                currentProvider = DnsResolver.UpstreamProvider.valueOf(lockMgr.upstreamProviderName)
+                customPrimaryIp = lockMgr.customUpstreamIp
+            } catch (_: Exception) {}
+        }
         createNotificationChannel()
     }
 
@@ -145,7 +157,8 @@ class SafeNetVpnService : VpnService() {
             // Register dynamic network monitor
             registerNetworkMonitor()
 
-            // Start dedicated packet processing thread
+            // Start concurrent DNS packet executor + TUN reader thread
+            packetExecutor = Executors.newFixedThreadPool(8)
             workerThread = Thread({ runPacketLoop() }, "SafeNet-PacketProcessor").apply {
                 priority = Thread.MAX_PRIORITY
                 start()
@@ -171,10 +184,21 @@ class SafeNetVpnService : VpnService() {
                 val length = inputStream.read(packetBuffer)
                 if (length <= 0) continue
 
-                processPacket(packetBuffer, length, outputStream)
+                val packetCopy = ByteArray(length)
+                System.arraycopy(packetBuffer, 0, packetCopy, 0, length)
+                val exec = packetExecutor
+                if (exec != null && !exec.isShutdown) {
+                    exec.execute {
+                        try {
+                            processPacket(packetCopy, length, outputStream)
+                        } catch (_: Exception) {}
+                    }
+                } else {
+                    processPacket(packetCopy, length, outputStream)
+                }
 
                 // Periodically sync live query metrics to ProtectionStateManager
-                if (++iteration % 50 == 0L) {
+                if (++iteration % 25 == 0L) {
                     ProtectionStateManager.instance.updateMetrics(
                         totalProcessed = filterEngine.totalQueriesProcessed.get(),
                         totalBlocked = filterEngine.totalQueriesBlocked.get(),
@@ -372,10 +396,44 @@ class SafeNetVpnService : VpnService() {
         // DNS Payload
         System.arraycopy(dnsPayload, 0, response, ihl + 8, dnsPayload.size)
 
+        // Compute mandatory RFC 8200 IPv6 UDP pseudo-header checksum
+        val udpChecksum = computeIpv6UdpChecksum(response, ihl, respUdpLen)
+        response[ihl + 6] = ((udpChecksum shr 8) and 0xFF).toByte()
+        response[ihl + 7] = (udpChecksum and 0xFF).toByte()
+
         synchronized(outputStream) {
             outputStream.write(response)
             outputStream.flush()
         }
+    }
+
+    private fun computeIpv6UdpChecksum(packet: ByteArray, udpOffset: Int, udpLength: Int): Int {
+        var sum = 0
+        // Source & Destination IPv6 addresses (bytes 8..39)
+        var i = 8
+        while (i < 40) {
+            sum += ((packet[i].toInt() and 0xFF) shl 8) or (packet[i + 1].toInt() and 0xFF)
+            i += 2
+        }
+        // Upper-layer packet length + Next Header (UDP = 17)
+        sum += (udpLength shr 16) and 0xFFFF
+        sum += udpLength and 0xFFFF
+        sum += 17
+        // UDP header + payload
+        i = udpOffset
+        val end = udpOffset + udpLength
+        while (i < end - 1) {
+            sum += ((packet[i].toInt() and 0xFF) shl 8) or (packet[i + 1].toInt() and 0xFF)
+            i += 2
+        }
+        if (i < end) {
+            sum += (packet[i].toInt() and 0xFF) shl 8
+        }
+        while ((sum ushr 16) > 0) {
+            sum = (sum and 0xFFFF) + (sum ushr 16)
+        }
+        val checksum = sum.inv() and 0xFFFF
+        return if (checksum == 0) 0xFFFF else checksum
     }
 
     private fun computeIpChecksum(data: ByteArray, offset: Int, length: Int): Int {
@@ -398,17 +456,28 @@ class SafeNetVpnService : VpnService() {
     private fun registerNetworkMonitor() {
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
 
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                setUnderlyingNetworks(arrayOf(network))
+                activePhysicalNetworks.add(network)
+                val snapshot = activePhysicalNetworks.toTypedArray()
+                try {
+                    setUnderlyingNetworks(if (snapshot.isNotEmpty()) snapshot else null)
+                } catch (_: Exception) {}
                 ProtectionStateManager.instance.onNetworkConnectivityChanged(true, "Physical Network Connected")
             }
 
             override fun onLost(network: Network) {
-                setUnderlyingNetworks(null)
-                ProtectionStateManager.instance.onNetworkConnectivityChanged(false, "Network Lost")
+                activePhysicalNetworks.remove(network)
+                val snapshot = activePhysicalNetworks.toTypedArray()
+                try {
+                    setUnderlyingNetworks(if (snapshot.isNotEmpty()) snapshot else null)
+                } catch (_: Exception) {}
+                if (snapshot.isEmpty()) {
+                    ProtectionStateManager.instance.onNetworkConnectivityChanged(false, "Network Lost")
+                }
             }
         }
         networkCallback?.let { connectivityManager.registerNetworkCallback(request, it) }
@@ -417,6 +486,7 @@ class SafeNetVpnService : VpnService() {
     private fun stopVpn(isRevocation: Boolean = false) {
         isRunning.set(false)
         isServiceActive = false
+        activePhysicalNetworks.clear()
 
         if (!isRevocation) {
             ProtectionStateManager.instance.onVpnStopped()
@@ -426,6 +496,11 @@ class SafeNetVpnService : VpnService() {
             networkCallback?.let { connectivityManager.unregisterNetworkCallback(it) }
         } catch (e: Exception) {}
         networkCallback = null
+
+        try {
+            packetExecutor?.shutdownNow()
+        } catch (e: Exception) {}
+        packetExecutor = null
 
         try {
             vpnInterface?.close()

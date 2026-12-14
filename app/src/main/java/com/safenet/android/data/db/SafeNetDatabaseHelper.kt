@@ -191,28 +191,29 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
     }
 
     // Helper functions for common transactions
+    // Note: SQLiteOpenHelper manages a shared SQLiteDatabase instance; never close writableDatabase with .use{}
+    @Synchronized
     fun recordBlockEvent(event: BlockEvent) {
-        writableDatabase.use { db ->
-            val cv = ContentValues().apply {
-                put("timestamp", event.timestamp)
-                put("domain", event.domain)
-                put("category", event.category.id)
-                put("actionTaken", event.actionTaken)
-            }
-            db.insert(TABLE_BLOCK_EVENT, null, cv)
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("timestamp", event.timestamp)
+            put("domain", event.domain)
+            put("category", event.category.id)
+            put("actionTaken", event.actionTaken)
         }
+        db.insert(TABLE_BLOCK_EVENT, null, cv)
     }
 
+    @Synchronized
     fun recordSecurityEvent(event: SecurityEvent) {
-        writableDatabase.use { db ->
-            val cv = ContentValues().apply {
-                put("timestamp", event.timestamp)
-                put("severity", event.severity)
-                put("eventType", event.eventType)
-                put("description", event.description)
-            }
-            db.insert(TABLE_SECURITY_EVENT, null, cv)
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("timestamp", event.timestamp)
+            put("severity", event.severity)
+            put("eventType", event.eventType)
+            put("description", event.description)
         }
+        db.insert(TABLE_SECURITY_EVENT, null, cv)
     }
 
     fun getRecentBlockEvents(limit: Int = 100): List<BlockEvent> {
@@ -253,11 +254,11 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return list
     }
 
+    @Synchronized
     fun purgeEventHistory() {
-        writableDatabase.use { db ->
-            db.delete(TABLE_BLOCK_EVENT, null, null)
-            db.delete(TABLE_SECURITY_EVENT, "severity != 'CRITICAL'", null)
-        }
+        val db = writableDatabase
+        db.delete(TABLE_BLOCK_EVENT, null, null)
+        db.delete(TABLE_SECURITY_EVENT, "severity != 'CRITICAL'", null)
     }
 
     fun getBlockedCount(): Long {
@@ -277,17 +278,84 @@ class SafeNetDatabaseHelper(context: Context) : SQLiteOpenHelper(
         return null
     }
 
+    @Synchronized
     fun setSecurityPasscodeHash(hashWithSalt: String?) {
-        writableDatabase.use { db ->
-            val cv = ContentValues().apply {
-                put("recoveryPasscodeHash", hashWithSalt)
-                put("updatedAt", System.currentTimeMillis())
-            }
-            db.update(TABLE_DEVICE_CONFIG, cv, "id = 1", null)
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("recoveryPasscodeHash", hashWithSalt)
+            put("updatedAt", System.currentTimeMillis())
         }
+        db.update(TABLE_DEVICE_CONFIG, cv, "id = 1", null)
     }
 
     fun hasSecurityPasscode(): Boolean {
         return getSecurityPasscodeHash() != null
+    }
+
+    @Synchronized
+    fun saveCustomDomainRule(domain: String, categoryId: String) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("domain", domain)
+            put("category", categoryId)
+            put("source", "CUSTOM")
+            put("createdAt", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict(TABLE_DOMAIN_RULE, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getCustomDomainRules(): List<Pair<String, String>> {
+        val rules = mutableListOf<Pair<String, String>>()
+        readableDatabase.rawQuery(
+            "SELECT domain, category FROM $TABLE_DOMAIN_RULE WHERE source = 'CUSTOM'",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                rules.add(cursor.getString(0) to cursor.getString(1))
+            }
+        }
+        return rules
+    }
+
+    @Synchronized
+    fun saveAllowlistDomain(domain: String) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("domain", domain)
+            put("createdAt", System.currentTimeMillis())
+        }
+        db.insertWithOnConflict(TABLE_ALLOWLIST, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun getAllowlistDomains(): List<String> {
+        val list = mutableListOf<String>()
+        readableDatabase.rawQuery("SELECT domain FROM $TABLE_ALLOWLIST", null).use { cursor ->
+            while (cursor.moveToNext()) {
+                list.add(cursor.getString(0))
+            }
+        }
+        return list
+    }
+
+    @Synchronized
+    fun saveCategoryToggle(categoryId: String, enabled: Boolean) {
+        val db = writableDatabase
+        val cv = ContentValues().apply {
+            put("isEnabled", if (enabled) 1 else 0)
+        }
+        db.update(TABLE_PROTECTION_POLICY, cv, "category = ?", arrayOf(categoryId))
+    }
+
+    fun getCategoryToggles(): Map<String, Boolean> {
+        val map = mutableMapOf<String, Boolean>()
+        readableDatabase.rawQuery(
+            "SELECT category, isEnabled FROM $TABLE_PROTECTION_POLICY",
+            null
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                map[cursor.getString(0)] = cursor.getInt(1) == 1
+            }
+        }
+        return map
     }
 }

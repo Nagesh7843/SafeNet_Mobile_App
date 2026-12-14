@@ -74,12 +74,11 @@ class DnsResolver(
         var socket: DatagramSocket? = null
         try {
             socket = DatagramSocket()
-            vpnService.protect(socket)
-
-            try {
-                val cm = vpnService.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
-                cm?.activeNetwork?.bindSocket(socket)
-            } catch (e: Exception) {}
+            // Protect socket BEFORE connect/send so traffic bypasses SafeNet's TUN interface directly
+            val protected = vpnService.protect(socket)
+            if (!protected) {
+                android.util.Log.w("DnsResolver", "vpnService.protect(socket) returned false")
+            }
 
             socket.soTimeout = timeoutMs
 

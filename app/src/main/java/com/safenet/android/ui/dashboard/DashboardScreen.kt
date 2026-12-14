@@ -21,16 +21,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.core.launcher.LauncherManager
+import com.safenet.android.core.lock.StrictLockPolicy
 import com.safenet.android.core.state.ProtectionState
 import com.safenet.android.core.state.ProtectionStateManager
 import com.safenet.android.core.vpn.AlwaysOnVpnHelper
+import com.safenet.android.engine.accessibility.AccessibilityHelper
 import com.safenet.android.ui.theme.*
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -43,8 +48,10 @@ fun DashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val app = SafeNetApplication.instance
     val dpcManager = app.dpcManager
+    val lockManager = app.strictLockManager
 
     // Collect reactive state directly from the centralized ProtectionStateManager
     val details by ProtectionStateManager.instance.details.collectAsState()
@@ -52,12 +59,35 @@ fun DashboardScreen(
     var isIconVisible by remember {
         mutableStateOf(LauncherManager.isLauncherIconVisible(context))
     }
+    var isAccessibilityActive by remember {
+        mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
+    }
+    var cleanDays by remember { mutableStateOf(lockManager.getCleanDays()) }
+    var cleanHours by remember { mutableStateOf(lockManager.getCleanHoursRemainder()) }
+    var longestStreakDays by remember { mutableStateOf(lockManager.getLongestStreakDays()) }
+    var guardBlocksCount by remember { mutableStateOf(lockManager.getAccessibilityBlocksCount()) }
+    var isHardLockout by remember { mutableStateOf(lockManager.isHardLockoutActive()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAccessibilityActive = AccessibilityHelper.isAccessibilityServiceEnabled(context)
+                cleanDays = lockManager.getCleanDays()
+                cleanHours = lockManager.getCleanHoursRemainder()
+                longestStreakDays = lockManager.getLongestStreakDays()
+                guardBlocksCount = lockManager.getAccessibilityBlocksCount()
+                isHardLockout = lockManager.isHardLockoutActive()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // High-Assurance Security Deactivation Challenge State
     var showDeactivateDialog by remember { mutableStateOf(false) }
     var passcodeInput by remember { mutableStateOf("") }
     var passcodeError by remember { mutableStateOf<String?>(null) }
-    var countdownSeconds by remember { mutableStateOf(5) }
+    var countdownSeconds by remember { mutableStateOf(600) }
     val hasPasscode = remember(showDeactivateDialog) {
         app.databaseHelper.hasSecurityPasscode()
     }
@@ -179,7 +209,7 @@ fun DashboardScreen(
                                         fontSize = 14.sp
                                     )
                                     Text(
-                                        text = if (hasPasscode) "Deactivation protected by Security Passcode" else "Deliberate security challenge required to turn off",
+                                        text = if (hasPasscode) "Deactivation protected by Security Passcode" else "10-minute cooling-off timer required to turn off",
                                         color = TextSecondary,
                                         fontSize = 12.sp
                                     )
@@ -193,7 +223,8 @@ fun DashboardScreen(
                             onClick = {
                                 passcodeError = null
                                 passcodeInput = ""
-                                countdownSeconds = 5
+                                countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
+                                isHardLockout = lockManager.isHardLockoutActive()
                                 showDeactivateDialog = true
                             },
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -211,7 +242,7 @@ fun DashboardScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (hasPasscode) "Deactivate Protection (Passcode Required)" else "Deactivate Protection (Security Challenge)",
+                                text = if (hasPasscode) "Deactivate Protection (Passcode Required)" else "Deactivate Protection (10-Min Cooldown)",
                                 fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 color = CyberRed
@@ -237,6 +268,131 @@ fun DashboardScreen(
                                 text = "Activate SafeNet Protection",
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Accessibility Guard Onboarding Card (if not yet enabled)
+        if (!isAccessibilityActive) {
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, CyberAmberGlow, RoundedCornerShape(14.dp)),
+                    colors = CardDefaults.cardColors(containerColor = CyberCard),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Security,
+                                contentDescription = null,
+                                tint = CyberAmber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Enable Browser NSFW & Anti-Uninstall Guard",
+                                color = CyberAmber,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = "Activate SafeNet Accessibility Service to block NSFW search keywords inside browsers, block Shorts/Reels, and prevent unauthorized uninstall or Force Stop.",
+                            color = TextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(AccessibilityHelper.createOpenAccessibilitySettingsIntent())
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Open Settings -> Accessibility -> SafeNet", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = CyberAmber,
+                                contentColor = Color.Black
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Enable Accessibility Guard", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Clean Streak & Habit Tracker Card
+        item {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
+                colors = CardDefaults.cardColors(containerColor = CyberCard),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.LocalFireDepartment,
+                                contentDescription = null,
+                                tint = CyberGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Clean Streak & Habit Guard",
+                                color = TextPrimary,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (isHardLockout) CyberAmberGlow else CyberGreenGlow,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (isHardLockout) "Storm Lock Active" else "Guarded",
+                                color = if (isHardLockout) CyberAmber else CyberGreen,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${cleanDays}d ${cleanHours}h", color = CyberGreen, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Current Streak", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("${longestStreakDays}d", color = CyberBlue, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Best Streak", color = TextSecondary, fontSize = 11.sp)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(guardBlocksCount.toString(), color = CyberRed, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("Keyword/Tamper Blocks", color = TextSecondary, fontSize = 11.sp)
                         }
                     }
                 }
@@ -346,6 +502,14 @@ fun DashboardScreen(
                         subtitle = "Target: ${details.activeUpstreamResolver}",
                         isActive = details.isNetworkConnected && details.isVpnInterfaceUp,
                         icon = Icons.Default.Language
+                    )
+                    Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
+
+                    HealthStatusRow(
+                        title = "NSFW Keyword & Anti-Uninstall Guard",
+                        subtitle = if (isAccessibilityActive) "Accessibility Shield active across browsers & Settings" else "Disabled (Tap Enable above for keyword & uninstall guard)",
+                        isActive = isAccessibilityActive,
+                        icon = Icons.Default.AdminPanelSettings
                     )
                     Divider(color = CyberCardBorder, modifier = Modifier.padding(vertical = 10.dp))
 
@@ -511,11 +675,11 @@ fun DashboardScreen(
                 shape = RoundedCornerShape(14.dp)
             )
         } else {
-            // Deliberate 5-second countdown safety challenge
+            // Deliberate 10-minute (600s) cooling-off countdown challenge
             LaunchedEffect(showDeactivateDialog, countdownSeconds) {
                 if (showDeactivateDialog && countdownSeconds > 0) {
                     delay(1000)
-                    countdownSeconds -= 1
+                    countdownSeconds = lockManager.startOrGetDeactivationCooldownSeconds()
                 }
             }
 
@@ -525,13 +689,22 @@ fun DashboardScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Warning, contentDescription = null, tint = CyberAmber, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Deactivate Protection?", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            text = if (isHardLockout) "Strict Lock / Risk Hours Active" else "10-Minute Deactivation Cooldown",
+                            color = TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 16.sp
+                        )
                     }
                 },
                 text = {
                     Column {
                         Text(
-                            text = "WARNING: Deactivating SafeNet exposes this device to adult websites, explicit content, and malicious domains across all network connections.",
+                            text = if (isHardLockout) {
+                                "Deactivation is currently LOCKED by Strict Lock Mode or Scheduled Risk Hours (${lockManager.riskStartHour}:00 - ${lockManager.riskEndHour}:00). Set a Security PIN or wait until Risk Hours end."
+                            } else {
+                                "WARNING: Deactivating SafeNet exposes this device to adult websites, explicit content, and malicious domains. Wait for the 10-minute cooling-off timer to finish before disabling."
+                            },
                             color = TextSecondary,
                             fontSize = 12.sp,
                             lineHeight = 16.sp
@@ -544,15 +717,19 @@ fun DashboardScreen(
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Text(
-                                    text = "• Deliberate safety timer prevents impulsive or accidental disabling.",
-                                    color = TextMuted,
-                                    fontSize = 11.sp
+                                    text = if (countdownSeconds > 0) {
+                                        "• Time remaining: ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)} (10-minute cooling-off lock)"
+                                    } else {
+                                        "• 10-minute cooling-off period complete. You may confirm now."
+                                    },
+                                    color = if (countdownSeconds > 0) CyberAmber else CyberGreen,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = "• Tip: Set a Security Passcode in Settings to permanently lock deactivation behind a PIN.",
-                                    color = CyberGreen,
+                                    color = TextMuted,
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(top = 4.dp)
                                 )
                             }
@@ -562,12 +739,13 @@ fun DashboardScreen(
                 confirmButton = {
                     Button(
                         onClick = {
-                            if (countdownSeconds == 0) {
+                            if (!isHardLockout && countdownSeconds == 0) {
+                                lockManager.clearDeactivationCooldown()
                                 showDeactivateDialog = false
                                 onAuthorizedDeactivate()
                             }
                         },
-                        enabled = countdownSeconds == 0,
+                        enabled = !isHardLockout && countdownSeconds == 0,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = CyberRed,
                             contentColor = Color.White,
@@ -575,11 +753,20 @@ fun DashboardScreen(
                             disabledContentColor = TextMuted
                         )
                     ) {
-                        Text(if (countdownSeconds > 0) "Confirm ($countdownSeconds s)" else "Confirm Deactivation")
+                        Text(
+                            when {
+                                isHardLockout -> "Locked (Storm Mode)"
+                                countdownSeconds > 0 -> "Wait ${StrictLockPolicy.formatCountdownMmSs(countdownSeconds)}"
+                                else -> "Confirm Deactivation"
+                            }
+                        )
                     }
                 },
                 dismissButton = {
-                    TextButton(onClick = { showDeactivateDialog = false }) {
+                    TextButton(onClick = {
+                        lockManager.clearDeactivationCooldown()
+                        showDeactivateDialog = false
+                    }) {
                         Text("Keep Protected", color = CyberGreen, fontWeight = FontWeight.Bold)
                     }
                 },

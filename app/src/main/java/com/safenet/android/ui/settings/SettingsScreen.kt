@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -24,10 +25,14 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
 import com.safenet.android.core.launcher.LauncherManager
+import com.safenet.android.core.lock.StrictLockPolicy
 import com.safenet.android.core.recovery.ConfigRecoveryManager
 import com.safenet.android.core.vpn.AlwaysOnVpnHelper
+import com.safenet.android.engine.accessibility.AccessibilityHelper
 import com.safenet.android.engine.dns.DnsResolver
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
@@ -37,14 +42,21 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val clipboardManager = LocalClipboardManager.current
     val app = SafeNetApplication.instance
     val dpcManager = app.dpcManager
+    val lockManager = app.strictLockManager
     val resolver = SafeNetVpnService.dnsResolver
 
     var isDeviceOwner by remember { mutableStateOf(dpcManager.isDeviceOwner()) }
     var selectedProvider by remember {
-        mutableStateOf(resolver?.currentProvider ?: DnsResolver.UpstreamProvider.CLOUDFLARE_FAMILY)
+        val saved = try {
+            DnsResolver.UpstreamProvider.valueOf(lockManager.upstreamProviderName)
+        } catch (_: Exception) {
+            DnsResolver.UpstreamProvider.CLOUDFLARE_FAMILY
+        }
+        mutableStateOf(resolver?.currentProvider ?: saved)
     }
 
     var isIconVisible by remember {
@@ -69,6 +81,22 @@ fun SettingsScreen(
     var unenrollError by remember { mutableStateOf<String?>(null) }
 
     val adbCommand = "adb shell dpm set-device-owner ${context.packageName}/com.safenet.android.dpc.receiver.SafeNetDeviceAdminReceiver"
+    var isAccessibilityActive by remember {
+        mutableStateOf(AccessibilityHelper.isAccessibilityServiceEnabled(context))
+    }
+    var showTempUnlockDialog by remember { mutableStateOf(false) }
+    var tempUnlockPin by remember { mutableStateOf("") }
+    var tempUnlockError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isAccessibilityActive = AccessibilityHelper.isAccessibilityServiceEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LazyColumn(
         modifier = modifier
@@ -78,6 +106,111 @@ fun SettingsScreen(
         contentPadding = PaddingValues(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
+        // 0. Accessibility NSFW & Anti-Uninstall Guard Setup
+        item {
+            Text(
+                text = "NSFW KEYWORD & ANTI-UNINSTALL GUARD",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextMuted,
+                letterSpacing = 1.sp,
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp)
+            )
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, CyberCardBorder, RoundedCornerShape(14.dp)),
+                colors = CardDefaults.cardColors(containerColor = CyberCard),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Accessibility Shield", color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (isAccessibilityActive) CyberGreenGlow else CyberAmberGlow,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = if (isAccessibilityActive) "Active" else "Setup Required",
+                                color = if (isAccessibilityActive) CyberGreen else CyberAmber,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+
+                    Text(
+                        text = "Enables browser URL/keyword blocking, Shorts/Reels filtering, and prevents unauthorized uninstall, Clear Data, or Force Stop in Android Settings.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(AccessibilityHelper.createOpenAccessibilitySettingsIntent())
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Open Settings -> Accessibility -> SafeNet", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberGreen, contentColor = Color.Black),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isAccessibilityActive) "Manage Service" else "Enable Service", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        Button(
+                            onClick = {
+                                if (lockManager.isHardLockoutActive()) {
+                                    Toast.makeText(context, "Locked during Strict Lock / Risk Hours!", Toast.LENGTH_LONG).show()
+                                } else if (hasSecurityPasscode) {
+                                    tempUnlockPin = ""
+                                    tempUnlockError = null
+                                    showTempUnlockDialog = true
+                                } else {
+                                    val remaining = lockManager.startOrGetDeactivationCooldownSeconds()
+                                    if (remaining == 0) {
+                                        lockManager.clearDeactivationCooldown()
+                                        lockManager.grantTemporarySettingsUnlock(60_000L)
+                                        Toast.makeText(context, "Settings unlocked for 60 seconds.", Toast.LENGTH_LONG).show()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            "10-min cooldown active (${StrictLockPolicy.formatCountdownMmSs(remaining)} left), or set a Security PIN.",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = CyberSurface),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("60s Admin Unlock", color = CyberAmber, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. Always-On VPN Onboarding & Platform Lockdown
         item {
             Text(
@@ -419,7 +552,8 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     selectedProvider = provider
-                                    resolver?.currentProvider = provider
+                                    lockManager.upstreamProviderName = provider.name
+                                    SafeNetVpnService.dnsResolver?.currentProvider = provider
                                 },
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -427,7 +561,8 @@ fun SettingsScreen(
                                 selected = selectedProvider == provider,
                                 onClick = {
                                     selectedProvider = provider
-                                    resolver?.currentProvider = provider
+                                    lockManager.upstreamProviderName = provider.name
+                                    SafeNetVpnService.dnsResolver?.currentProvider = provider
                                 },
                                 colors = RadioButtonDefaults.colors(
                                     selectedColor = CyberGreen,
@@ -727,6 +862,66 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showSetPasscodeDialog = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            },
+            containerColor = CyberCard
+        )
+    }
+
+    if (showTempUnlockDialog) {
+        AlertDialog(
+            onDismissRequest = { showTempUnlockDialog = false },
+            title = { Text("Authorize 60s Settings Unlock", color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        "Enter your Security PIN to temporarily pause Anti-Uninstall protection for 60 seconds.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = tempUnlockPin,
+                        onValueChange = {
+                            tempUnlockPin = it
+                            tempUnlockError = null
+                        },
+                        label = { Text("Security Passcode") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CyberGreen,
+                            unfocusedBorderColor = CyberCardBorder
+                        )
+                    )
+                    if (tempUnlockError != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(tempUnlockError!!, color = CyberRed, fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val storedHash = app.databaseHelper.getSecurityPasscodeHash()
+                        if (storedHash != null && app.keyStoreHelper.verifyPasscode(tempUnlockPin, storedHash)) {
+                            lockManager.grantTemporarySettingsUnlock(60_000L)
+                            showTempUnlockDialog = false
+                            Toast.makeText(context, "Settings unlocked for 60 seconds.", Toast.LENGTH_LONG).show()
+                        } else {
+                            tempUnlockError = "Incorrect passcode."
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CyberAmber, contentColor = Color.Black)
+                ) {
+                    Text("Unlock 60s", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showTempUnlockDialog = false }) {
                     Text("Cancel", color = TextSecondary)
                 }
             },
