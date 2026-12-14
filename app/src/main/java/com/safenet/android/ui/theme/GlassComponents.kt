@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +21,6 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * AGSL optical lens refraction shader (Android 13+ / API 33+).
- * Bends light inward along the curved capsule perimeter with subtle edge dispersion,
+ * Bends light inward along the curved capsule perimeter with subtle chromatic edge dispersion,
  * recreating Apple's iOS 26 Liquid Glass material over live scrolling content.
  */
 private const val LIQUID_GLASS_AGSL = """
@@ -67,19 +67,17 @@ half4 main(float2 fragCoord) {
     float r = min(cornerRadius, min(halfSize.x, halfSize.y));
     float d = sdRoundRect(p, halfSize, r);
 
-    float rimWidth = 28.0;
+    float rimWidth = 30.0;
     float edgeT = clamp(1.0 - (-d / rimWidth), 0.0, 1.0);
     float lensStrength = edgeT * edgeT;
 
-    // Outward normal approximation on rounded rect SDF
     float eps = 1.5;
     float dx = sdRoundRect(p + float2(eps, 0.0), halfSize, r) - sdRoundRect(p - float2(eps, 0.0), halfSize, r);
     float dy = sdRoundRect(p + float2(0.0, eps), halfSize, r) - sdRoundRect(p - float2(0.0, eps), halfSize, r);
     float2 normal = normalize(float2(dx, dy) + float2(0.0001));
 
-    // Bend sample inward near edges (convex glass refraction) with micro dispersion
-    float2 refractOffset = -normal * (lensStrength * 16.0);
-    float2 disp = normal * (lensStrength * 1.8);
+    float2 refractOffset = -normal * (lensStrength * 20.0);
+    float2 disp = normal * (lensStrength * 2.2);
 
     float2 cR = clamp(fragCoord + refractOffset + disp, float2(0.0), size - float2(1.0));
     float2 cG = clamp(fragCoord + refractOffset, float2(0.0), size - float2(1.0));
@@ -91,17 +89,12 @@ half4 main(float2 fragCoord) {
     col.b = content.eval(cB).b;
     col.a = content.eval(cG).a;
 
-    // Subtle specular glass highlight along upper-rim curve
-    float topHighlight = clamp(-normal.y, 0.0, 1.0) * pow(edgeT, 2.2) * 0.14;
+    float topHighlight = clamp(-normal.y, 0.0, 1.0) * pow(edgeT, 2.0) * 0.16;
     col.rgb += half3(topHighlight);
     return col;
 }
 """
 
-/**
- * Shared live backdrop state captured from the scrolling layer so floating Liquid Glass controls
- * render real-time blurred + refracted pixels of whatever scrolls behind them.
- */
 class LiquidBackdropState {
     internal val sourceNode: Any? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) RenderNode("SafeNetBackdropSource") else null
@@ -112,9 +105,6 @@ class LiquidBackdropState {
 @Composable
 fun rememberLiquidBackdropState(): LiquidBackdropState = remember { LiquidBackdropState() }
 
-/**
- * Captures the underlying scrollable content into a hardware RenderNode each draw pass.
- */
 fun Modifier.liquidBackdropSource(state: LiquidBackdropState): Modifier = this
     .onGloballyPositioned { coords ->
         state.rootPosition = coords.positionInRoot()
@@ -150,7 +140,7 @@ fun Modifier.liquidBackdropSource(state: LiquidBackdropState): Modifier = this
 
 @RequiresApi(Build.VERSION_CODES.S)
 private fun createLiquidGlassRenderEffect(widthPx: Float, heightPx: Float, cornerPx: Float): RenderEffect {
-    val blur = RenderEffect.createBlurEffect(42f, 42f, Shader.TileMode.CLAMP)
+    val blur = RenderEffect.createBlurEffect(46f, 46f, Shader.TileMode.CLAMP)
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && widthPx > 4f && heightPx > 4f) {
         try {
             val shader = RuntimeShader(LIQUID_GLASS_AGSL).apply {
@@ -168,7 +158,8 @@ private fun createLiquidGlassRenderEffect(widthPx: Float, heightPx: Float, corne
 }
 
 /**
- * Clean Apple iOS grouped canvas backdrop (#F2F2F7 in Light, #000000 in Dark) with subtle top tint.
+ * Luminous liquid backdrop with soft icy-blue, aqua, and periwinkle light pools
+ * so translucent frosted glass cards visibly refract soft fluid color and depth.
  */
 @Composable
 fun LiquidGlassBackground(
@@ -181,54 +172,77 @@ fun LiquidGlassBackground(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    0.0f to p.canvasTopGlow,
-                    0.28f to p.canvasBackground,
-                    1.0f to p.canvasBackground
+                    colors = listOf(p.canvasTopGlow, p.canvasBackground, p.canvasBottomGlow)
                 )
-            ),
-        content = content
-    )
+            )
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.liquidOrbBlue, Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.14f),
+                    radius = size.width * 0.82f
+                ),
+                radius = size.width * 0.82f,
+                center = Offset(size.width * 0.85f, size.height * 0.14f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.liquidOrbIndigo, Color.Transparent),
+                    center = Offset(size.width * 0.10f, size.height * 0.44f),
+                    radius = size.width * 0.78f
+                ),
+                radius = size.width * 0.78f,
+                center = Offset(size.width * 0.10f, size.height * 0.44f)
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(p.liquidOrbCyan, Color.Transparent),
+                    center = Offset(size.width * 0.72f, size.height * 0.82f),
+                    radius = size.width * 0.75f
+                ),
+                radius = size.width * 0.75f,
+                center = Offset(size.width * 0.72f, size.height * 0.82f)
+            )
+        }
+        content()
+    }
 }
 
 /**
- * Clean iOS grouped content card (crisp high-readability white or elevated dark surface).
- * Keeps content sharp and uncluttered so floating Liquid Glass controls stand out above it.
+ * Translucent frosted glass card with multi-stop glass fill and specular rim highlights.
  */
 @Composable
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(22.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     elevated: Boolean = false,
     contentPadding: PaddingValues = PaddingValues(18.dp),
     content: @Composable ColumnScope.() -> Unit
 ) {
     val p = SafeNetColors.current
-    Surface(
+    val fillBrush = if (elevated) {
+        Brush.verticalGradient(colors = listOf(p.cardElevatedTop, p.cardElevatedBottom))
+    } else {
+        Brush.verticalGradient(colors = listOf(p.cardBackgroundTop, p.cardBackgroundBottom))
+    }
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderMid, p.liquidGlassBorderBottom)
+    )
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .then(
-                if (elevated) {
-                    Modifier.shadow(
-                        elevation = 16.dp,
-                        shape = shape,
-                        ambientColor = p.shadowColor,
-                        spotColor = p.shadowColor
-                    )
-                } else {
-                    Modifier
-                }
-            ),
-        color = p.cardBackground,
-        shape = shape
-    ) {
-        Column(modifier = Modifier.padding(contentPadding), content = content)
-    }
+            .clip(shape)
+            .background(fillBrush)
+            .border(width = 1.dp, brush = rimBrush, shape = shape)
+            .padding(contentPadding),
+        content = content
+    )
 }
 
 /**
- * True Apple iOS 26 Liquid Glass floating surface.
- * Samples live pixels from [backdropState], applies GPU Gaussian blur + AGSL optical edge refraction,
- * overlays a translucent glass tint, and frames it with a crisp specular rim highlight.
+ * True Apple iOS 26 Liquid Glass floating surface with live GPU backdrop blur + AGSL edge refraction.
  */
 @Composable
 fun LiquidGlassFloatingBar(
@@ -253,7 +267,7 @@ fun LiquidGlassFloatingBar(
         colors = listOf(p.liquidGlassTintTop, p.liquidGlassTintBottom)
     )
     val rimBrush = Brush.verticalGradient(
-        colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderBottom)
+        colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderMid, p.liquidGlassBorderBottom)
     )
 
     Box(
@@ -263,14 +277,13 @@ fun LiquidGlassFloatingBar(
                 barSize = coords.size
             }
             .shadow(
-                elevation = 20.dp,
+                elevation = 16.dp,
                 shape = shape,
                 ambientColor = p.shadowColor,
                 spotColor = p.shadowColor
             )
             .clip(shape)
             .drawBehind {
-                // Read frameVersion so this glass surface redraws whenever backdrop content scrolls
                 val version = backdropState?.frameVersion ?: 0L
                 @Suppress("UNUSED_VARIABLE")
                 val unused = version
@@ -301,7 +314,7 @@ fun LiquidGlassFloatingBar(
                 }
             }
             .background(tintBrush)
-            .border(BorderStroke(1.dp, rimBrush), shape),
+            .border(BorderStroke(1.1.dp, rimBrush), shape),
         content = content
     )
 }

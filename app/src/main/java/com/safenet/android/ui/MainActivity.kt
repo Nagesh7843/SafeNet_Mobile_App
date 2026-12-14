@@ -332,9 +332,13 @@ private fun FloatingGlassNavBar(
                         spotColor = p.shadowColor
                     )
                     .clip(RoundedCornerShape(27.dp))
-                    .background(p.liquidGlassIndicator)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(p.liquidGlassIndicatorTop, p.liquidGlassIndicatorBottom)
+                        )
+                    )
                     .border(
-                        width = 0.8.dp,
+                        width = 0.9.dp,
                         brush = Brush.verticalGradient(
                             colors = listOf(p.liquidGlassBorderTop, p.liquidGlassBorderBottom)
                         ),
