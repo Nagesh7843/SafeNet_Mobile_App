@@ -90,7 +90,11 @@ class SafeNetVpnService : VpnService() {
         } catch (_: Exception) {
             false
         }
-        if (action != ACTION_START_VPN || !protectionDesired) {
+        val isManualStart = action == ACTION_START_VPN && protectionDesired
+        val isSystemAlwaysOn = action == SERVICE_INTERFACE &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            isAlwaysOn
+        if (!isManualStart && !isSystemAlwaysOn) {
             android.util.Log.i(
                 "SafeNetVpnService",
                 "Ignoring non-manual VPN start (action=$action, desired=$protectionDesired)"

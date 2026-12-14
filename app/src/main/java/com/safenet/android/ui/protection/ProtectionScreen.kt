@@ -24,6 +24,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.safenet.android.SafeNetApplication
+import com.safenet.android.core.vpn.AlwaysOnVpnHelper
 import com.safenet.android.domain.model.DomainCategory
 import com.safenet.android.engine.vpn.SafeNetVpnService
 import com.safenet.android.ui.theme.*
@@ -283,19 +284,48 @@ fun ProtectionScreen(
         item {
             LiquidSectionHeader("SYSTEM & BROWSERS")
             LiquidGlassCard {
-                GlassSwitchRow(
-                    title = "Always-On VPN Lockdown",
-                    subtitle = "Requires Device Owner",
-                    checked = isLockdown,
-                    onCheckedChange = { enable ->
-                        if (dpcManager.isDeviceOwner()) {
+                if (dpcManager.isDeviceOwner()) {
+                    GlassSwitchRow(
+                        title = "Always-On VPN Lockdown",
+                        subtitle = "Enforced via Device Owner",
+                        checked = isLockdown,
+                        onCheckedChange = { enable ->
                             dpcManager.setAlwaysOnVpn(enable)
                             isLockdown = dpcManager.isAlwaysOnLockdownEnabled()
-                        } else {
-                            Toast.makeText(context, "Requires Device Owner mode", Toast.LENGTH_SHORT).show()
                         }
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                try {
+                                    context.startActivity(AlwaysOnVpnHelper.createOpenVpnSettingsIntent())
+                                    Toast.makeText(
+                                        context,
+                                        "Tap the gear icon next to SafeNet -> Always-on VPN",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Open Settings -> Network -> VPN", Toast.LENGTH_LONG).show()
+                                }
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Always-On VPN Lockdown", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("Tap to configure in Android VPN Settings", color = p.textSecondary, fontSize = 12.sp)
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Open",
+                            color = p.accentBlue,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
-                )
+                }
                 HorizontalDivider(thickness = 0.5.dp, color = p.separator, modifier = Modifier.padding(vertical = 10.dp))
                 GlassSwitchRow(
                     title = "SafeSearch Enforcement",
